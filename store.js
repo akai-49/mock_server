@@ -40,6 +40,28 @@ export function validateBucketId(bucket) {
 }
 
 /**
+ * Parse a non-negative integer counter, falling back to `fallback` when undefined.
+ *
+ * @param {unknown} raw Raw input value.
+ * @param {number} fallback Fallback value.
+ * @returns {number} Non-negative integer.
+ */
+function parseNonNegativeInt(raw, fallback) {
+	return raw !== undefined ? Math.max(0, Math.floor(Number(raw) || 0)) : fallback;
+}
+
+/**
+ * Clamp a list limit between 1 and `maxRequestsPerBucket`.
+ *
+ * @param {unknown} limit Requested limit.
+ * @param {number} maxRequestsPerBucket Configured bucket cap.
+ * @returns {number} Clamped limit.
+ */
+function clampListLimit(limit, maxRequestsPerBucket) {
+	return Math.max(1, Math.min(Number(limit) || maxRequestsPerBucket, maxRequestsPerBucket));
+}
+
+/**
  * Normalize and clamp a bucket configuration object.
  *
  * @param {Record<string, unknown>} raw Raw config input.
@@ -61,13 +83,8 @@ export function normalizeConfig(raw = {}, existing = DEFAULT_CONFIG) {
 	const bodyRaw = raw.replyBody ?? raw.reply_body;
 	const replyBody = typeof bodyRaw === "string" ? bodyRaw : base.replyBody;
 
-	const failRaw = raw.failNext ?? raw.fail_next;
-	const failNext =
-		failRaw !== undefined ? Math.max(0, Math.floor(Number(failRaw) || 0)) : base.failNext;
-
-	const dropRaw = raw.dropNext ?? raw.drop_next;
-	const dropNext =
-		dropRaw !== undefined ? Math.max(0, Math.floor(Number(dropRaw) || 0)) : base.dropNext;
+	const failNext = parseNonNegativeInt(raw.failNext ?? raw.fail_next, base.failNext);
+	const dropNext = parseNonNegativeInt(raw.dropNext ?? raw.drop_next, base.dropNext);
 
 	const secret = typeof raw.secret === "string" ? raw.secret : base.secret;
 
@@ -152,8 +169,7 @@ export function createMemoryStore({
 		async listRequests(bucket, limit = maxRequestsPerBucket) {
 			validateBucketId(bucket);
 			const list = requestsMap.get(bucket) || [];
-			const cap = Math.max(1, Math.min(Number(limit) || maxRequestsPerBucket, maxRequestsPerBucket));
-			return list.slice(0, cap);
+			return list.slice(0, clampListLimit(limit, maxRequestsPerBucket));
 		},
 
 		/**
@@ -312,7 +328,7 @@ export function createUpstashStore({
 		 */
 		async listRequests(bucket, limit = maxRequestsPerBucket) {
 			validateBucketId(bucket);
-			const cap = Math.max(1, Math.min(Number(limit) || maxRequestsPerBucket, maxRequestsPerBucket));
+			const cap = clampListLimit(limit, maxRequestsPerBucket);
 			const [res] = await pipeline([["LRANGE", reqKey(bucket), 0, cap - 1]]);
 			const items = Array.isArray(res?.result) ? res.result : [];
 			return items.map((item) => (typeof item === "string" ? JSON.parse(item) : item));

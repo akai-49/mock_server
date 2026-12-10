@@ -8,6 +8,23 @@ import { getStore, validateBucketId } from "./store.js";
 import { sendInboundWebhook, summarizeDuplicates } from "./webhook.js";
 
 /**
+ * Project a stored bucket config into the public API response shape (never exposing the secret).
+ *
+ * @param {object} cfg Normalized bucket configuration.
+ * @returns {object} Public config view.
+ */
+function toPublicConfig(cfg) {
+	return {
+		replyStatus: cfg.replyStatus,
+		delaySeconds: cfg.delaySeconds,
+		replyBody: cfg.replyBody,
+		failNext: cfg.failNext,
+		dropNext: cfg.dropNext,
+		hasSecret: Boolean(cfg.secret),
+	};
+}
+
+/**
  * Dispatch Webhook Lab `/api/webhook/*` management and sender routes.
  *
  * @param {object} params Route parameters.
@@ -43,41 +60,13 @@ async function dispatchWebhookApiRoute({ method, pathname, query = {}, readBody,
 		if (method === "GET") {
 			const bucket = validateBucketId(query.bucket);
 			const cfg = await activeStore.getConfig(bucket);
-			return {
-				status: 200,
-				data: {
-					ok: true,
-					bucket,
-					config: {
-						replyStatus: cfg.replyStatus,
-						delaySeconds: cfg.delaySeconds,
-						replyBody: cfg.replyBody,
-						failNext: cfg.failNext,
-						dropNext: cfg.dropNext,
-						hasSecret: Boolean(cfg.secret),
-					},
-				},
-			};
+			return { status: 200, data: { ok: true, bucket, config: toPublicConfig(cfg) } };
 		}
 		if (method === "POST") {
 			const body = await readBody();
 			const bucket = validateBucketId(query.bucket || body.bucket);
 			const saved = await activeStore.setConfig(bucket, body);
-			return {
-				status: 200,
-				data: {
-					ok: true,
-					bucket,
-					config: {
-						replyStatus: saved.replyStatus,
-						delaySeconds: saved.delaySeconds,
-						replyBody: saved.replyBody,
-						failNext: saved.failNext,
-						dropNext: saved.dropNext,
-						hasSecret: Boolean(saved.secret),
-					},
-				},
-			};
+			return { status: 200, data: { ok: true, bucket, config: toPublicConfig(saved) } };
 		}
 		return { status: 405, data: { ok: false, error: "Method not allowed" } };
 	}

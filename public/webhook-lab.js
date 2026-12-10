@@ -1,6 +1,7 @@
 const BUCKET_STORAGE_KEY = "wh_lab_bucket_id";
 const SECRET_STORAGE_PREFIX = "wh_lab_secret_";
 const POLL_INTERVAL_MS = 3000;
+const BUCKET_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 
 /**
  * Escape HTML special characters for safe DOM insertion.
@@ -125,7 +126,7 @@ function initReceiverTab() {
 	if (!bucketLabel || !captureUrlInput || !reqListEl) return;
 
 	let bucketId = localStorage.getItem(BUCKET_STORAGE_KEY);
-	if (!bucketId || !/^[A-Za-z0-9_-]{8,64}$/.test(bucketId)) {
+	if (!bucketId || !BUCKET_ID_RE.test(bucketId)) {
 		bucketId = generateBucketId();
 		localStorage.setItem(BUCKET_STORAGE_KEY, bucketId);
 	}

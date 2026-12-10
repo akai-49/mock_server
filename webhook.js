@@ -26,6 +26,46 @@ export function normalizeHeaders(rawHeaders = {}) {
 }
 
 /**
+ * Coerce a raw body input (Buffer, Uint8Array, or string) into a Node Buffer.
+ *
+ * @param {Buffer|Uint8Array|string|undefined} rawBody Raw request body.
+ * @returns {Buffer} Body bytes.
+ */
+function toBodyBuffer(rawBody) {
+	if (Buffer.isBuffer(rawBody)) return rawBody;
+	if (rawBody instanceof Uint8Array) return Buffer.from(rawBody);
+	return Buffer.from(String(rawBody || ""), "utf8");
+}
+
+/**
+ * Build a JSON hook response descriptor.
+ *
+ * @param {number} status HTTP status code.
+ * @param {unknown} payload JSON-serializable body.
+ * @returns {{ status: number, headers: Record<string, string>, rawBody: string }}
+ */
+function jsonHookResponse(status, payload) {
+	return {
+		status,
+		headers: { "Content-Type": "application/json; charset=utf-8" },
+		rawBody: JSON.stringify(payload),
+	};
+}
+
+/**
+ * Create an Error with an attached HTTP status code.
+ *
+ * @param {string} message Error message.
+ * @param {number} [statusCode] HTTP status code.
+ * @returns {Error}
+ */
+function httpError(message, statusCode = 400) {
+	const err = new Error(message);
+	err.statusCode = statusCode;
+	return err;
+}
+
+/**
  * Compute hex HMAC-SHA256 for `${timestamp}.${rawBody}` using raw body bytes.
  *
  * @param {string} secret Signing secret.
@@ -34,11 +74,7 @@ export function normalizeHeaders(rawHeaders = {}) {
  * @returns {string} Lowercase hex digest.
  */
 export function computeHmacSignature(secret, timestamp, rawBody) {
-	const bodyBuf = Buffer.isBuffer(rawBody)
-		? rawBody
-		: rawBody instanceof Uint8Array
-			? Buffer.from(rawBody)
-			: Buffer.from(String(rawBody || ""), "utf8");
+	const bodyBuf = toBodyBuffer(rawBody);
 	const prefix = Buffer.from(`${timestamp || ""}.`, "utf8");
 	return crypto.createHmac("sha256", secret).update(Buffer.concat([prefix, bodyBuf])).digest("hex");
 }
@@ -180,20 +216,12 @@ export async function dispatchWebhookRoute({
 	try {
 		bucket = validateBucketId(rawBucket);
 	} catch (err) {
-		return {
-			status: 400,
-			headers: { "Content-Type": "application/json; charset=utf-8" },
-			rawBody: JSON.stringify({ ok: false, error: err.message }),
-		};
+		return jsonHookResponse(400, { ok: false, error: err.message });
 	}
 
 	const activeStore = store || getStore(env);
 	const normHeaders = normalizeHeaders(headers);
-	const bodyBuf = Buffer.isBuffer(rawBody)
-		? rawBody
-		: rawBody instanceof Uint8Array
-			? Buffer.from(rawBody)
-			: Buffer.from(String(rawBody || ""), "utf8");
+	const bodyBuf = toBodyBuffer(rawBody);
 
 	const cfg = await activeStore.getConfig(bucket);
 	const nowMs = Date.now();
@@ -222,15 +250,11 @@ export async function dispatchWebhookRoute({
 			},
 		};
 		await activeStore.pushRequest(bucket, markerRecord);
-		return {
-			status: 413,
-			headers: { "Content-Type": "application/json; charset=utf-8" },
-			rawBody: JSON.stringify({
-				ok: false,
-				error: `Payload exceeds ${maxBodyBytes} byte limit.`,
-				maxBodyBytes,
-			}),
-		};
+		return jsonHookResponse(413, {
+			ok: false,
+			error: `Payload exceeds ${maxBodyBytes} byte limit.`,
+			maxBodyBytes,
+		});
 	}
 
 	const rawText = bodyBuf.toString("utf8");
@@ -264,23 +288,15 @@ export async function dispatchWebhookRoute({
 		if (canDropSocket) {
 			return { status: 0, headers: {}, rawBody: "", dropConnection: true };
 		}
-		return {
-			status: 504,
-			headers: { "Content-Type": "application/json; charset=utf-8" },
-			rawBody: JSON.stringify({
-				ok: false,
-				dropped: true,
-				error: "Runtime does not support raw socket drop; returned 504 instead.",
-			}),
-		};
+		return jsonHookResponse(504, {
+			ok: false,
+			dropped: true,
+			error: "Runtime does not support raw socket drop; returned 504 instead.",
+		});
 	}
 
 	if (await activeStore.consumeFail(bucket)) {
-		return {
-			status: 503,
-			headers: { "Content-Type": "application/json; charset=utf-8" },
-			rawBody: JSON.stringify({ ok: false, error: "Simulated 503 failure (fail_next)." }),
-		};
+		return jsonHookResponse(503, { ok: false, error: "Simulated 503 failure (fail_next)." });
 	}
 
 	const delaySeconds = Math.min(Math.max(0, Number(cfg.delaySeconds) || 0), MAX_DELAY_SECONDS);
@@ -362,29 +378,21 @@ export function validateOutboundUrl(rawUrl, allowedHosts = SENDER_ALLOWED_HOSTS)
 	try {
 		parsed = new URL(String(rawUrl || ""));
 	} catch {
-		const err = new Error("Invalid target URL.");
-		err.statusCode = 400;
-		throw err;
+		throw httpError("Invalid target URL.");
 	}
 
 	if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-		const err = new Error("Only http:// and https:// URLs are allowed.");
-		err.statusCode = 400;
-		throw err;
+		throw httpError("Only http:// and https:// URLs are allowed.");
 	}
 
 	if (isBlockedHost(parsed.hostname)) {
-		const err = new Error("Private, loopback, and local hostnames are blocked.");
-		err.statusCode = 400;
-		throw err;
+		throw httpError("Private, loopback, and local hostnames are blocked.");
 	}
 
 	if (Array.isArray(allowedHosts) && allowedHosts.length > 0) {
 		const hostLower = parsed.hostname.toLowerCase();
 		if (!allowedHosts.includes(hostLower)) {
-			const err = new Error(`Host ${parsed.hostname} is not in SENDER_ALLOWED_HOSTS.`);
-			err.statusCode = 400;
-			throw err;
+			throw httpError(`Host ${parsed.hostname} is not in SENDER_ALLOWED_HOSTS.`);
 		}
 	}
 
