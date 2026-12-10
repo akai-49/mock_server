@@ -30,7 +30,7 @@ function toPublicConfig(cfg) {
  * @param {object} params Route parameters.
  * @returns {Promise<{ status: number, data: unknown }>} JSON response descriptor.
  */
-async function dispatchWebhookApiRoute({ method, pathname, query = {}, readBody, store, env = {}, fetchFn = fetch }) {
+async function dispatchWebhookApiRoute({ method, pathname, query = {}, readBody, store, env = {}, fetchFn = fetch, dnsLookupFn }) {
 	const activeStore = store || getStore(env);
 
 	if (pathname === "/api/webhook/requests") {
@@ -83,6 +83,7 @@ async function dispatchWebhookApiRoute({ method, pathname, query = {}, readBody,
 			payload: body.payload,
 			deliveryId: body.deliveryId,
 			fetchFn,
+			dnsLookupFn,
 		});
 		return { status: 200, data: result };
 	}
@@ -108,6 +109,7 @@ export async function dispatchApiRoute({
 	store,
 	env = {},
 	fetchFn = fetch,
+	dnsLookupFn,
 }) {
 	if (!pathname.startsWith("/api/")) {
 		return null;
@@ -122,7 +124,7 @@ export async function dispatchApiRoute({
 
 	if (pathname.startsWith("/api/webhook/")) {
 		try {
-			return await dispatchWebhookApiRoute({ method, pathname, query, readBody, store, env, fetchFn });
+			return await dispatchWebhookApiRoute({ method, pathname, query, readBody, store, env, fetchFn, dnsLookupFn });
 		} catch (err) {
 			return { status: err.statusCode || 400, data: { ok: false, error: err.message } };
 		}

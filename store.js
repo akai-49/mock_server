@@ -373,6 +373,7 @@ export function createUpstashStore({
 		 */
 		async setConfig(bucket, cfg) {
 			validateBucketId(bucket);
+			// ponytail: non-atomic getConfig + pipeline SET for failNext/dropNext counters is acceptable for a test lab
 			const existing = await this.getConfig(bucket);
 			const next = normalizeConfig(cfg, existing);
 			await pipeline([

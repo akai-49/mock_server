@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import test from "node:test";
 import { createMemoryStore, createUpstashStore, validateBucketId } from "../store.js";
-import { dispatchWebhookRoute, summarizeDuplicates } from "../webhook.js";
+import { dispatchWebhookRoute, MAX_BODY_BYTES, summarizeDuplicates } from "../webhook.js";
 import { dispatchApiRoute } from "../routes.js";
+import { readRawRequestBytes } from "../server.js";
 import worker from "../worker.js";
 import vercelHandler from "../api/[...path].js";
 
@@ -318,4 +319,134 @@ test("worker and vercel handler route /hook/<bucket> to webhook capture", async 
 		vRes,
 	);
 	assert.equal(vRes.statusCode, 200);
+});
+
+test("POST /api/webhook/send blocks public hostnames resolving to private/metadata IPs and mixed answers", async () => {
+	const cases = [
+		[{ address: "127.0.0.1", family: 4 }],
+		[{ address: "169.254.169.254", family: 4 }],
+		[
+			{ address: "93.184.216.34", family: 4 },
+			{ address: "10.0.0.1", family: 4 },
+		],
+		[{ address: "::ffff:127.0.0.1", family: 6 }],
+		[{ address: "fe80::1", family: 6 }],
+		[{ address: "fd00:ec2::254", family: 6 }],
+	];
+
+	for (const answers of cases) {
+		let fetchCalled = false;
+		const res = await dispatchApiRoute({
+			method: "POST",
+			pathname: "/api/webhook/send",
+			readBody: async () => ({
+				url: "https://public.example.com/hook",
+				authMode: "signature",
+				secret: "sec",
+				payload: { ok: true },
+			}),
+			dnsLookupFn: async () => answers,
+			fetchFn: async () => {
+				fetchCalled = true;
+				return new Response("ok", { status: 200 });
+			},
+		});
+		assert.equal(res.status, 400, `Expected 400 for DNS answers ${JSON.stringify(answers)}`);
+		assert.equal(fetchCalled, false);
+	}
+});
+
+test("POST /api/webhook/send uses redirect: manual and does not follow 302 to a private IP", async () => {
+	const fetchCalls = [];
+	const res = await dispatchApiRoute({
+		method: "POST",
+		pathname: "/api/webhook/send",
+		readBody: async () => ({
+			url: "https://public.example.com/hook",
+			authMode: "signature",
+			secret: "sec",
+			payload: { ok: true },
+		}),
+		dnsLookupFn: async () => [{ address: "93.184.216.34", family: 4 }],
+		fetchFn: async (targetUrl, opts) => {
+			fetchCalls.push({ targetUrl, opts });
+			return new Response("Found", {
+				status: 302,
+				headers: { location: "http://127.0.0.1:8080/internal" },
+			});
+		},
+	});
+
+	assert.equal(res.status, 200);
+	assert.equal(res.data.ok, false);
+	assert.equal(res.data.status, 302);
+	assert.equal(fetchCalls.length, 1);
+	assert.equal(fetchCalls[0].opts.redirect, "manual");
+});
+
+test("readRawRequestBytes, worker, and vercelHandler enforce body cap while streaming and store 413 marker", async () => {
+	let chunksYielded = 0;
+	const chunkSize = 1024;
+	const maxCap = 2048;
+	const fakeReq = {
+		headers: {},
+		async *[Symbol.asyncIterator]() {
+			for (let i = 0; i < 10; i += 1) {
+				chunksYielded += 1;
+				yield Buffer.alloc(chunkSize, "a");
+			}
+		},
+	};
+
+	const streamed = await readRawRequestBytes(fakeReq, maxCap);
+	assert.equal(streamed.oversized, true);
+	assert.ok(streamed.bodyBytes > maxCap);
+	assert.equal(chunksYielded, 3, "Should stop reading immediately after exceeding maxBodyBytes");
+
+	let clYielded = false;
+	const clReq = {
+		headers: { "content-length": String(maxCap + 100) },
+		async *[Symbol.asyncIterator]() {
+			clYielded = true;
+			yield Buffer.alloc(10);
+		},
+	};
+	const clResult = await readRawRequestBytes(clReq, maxCap);
+	assert.equal(clResult.oversized, true);
+	assert.equal(clYielded, false, "Should reject via Content-Length without reading stream");
+
+	const streamChunk = new Uint8Array(64 * 1024).fill(65);
+	let workerChunks = 0;
+	const bodyStream = new ReadableStream({
+		pull(controller) {
+			workerChunks += 1;
+			if (workerChunks <= 10) {
+				controller.enqueue(streamChunk);
+			} else {
+				controller.close();
+			}
+		},
+	});
+
+	const wRes = await worker.fetch(
+		new Request("https://example.workers.dev/hook/stream_cap_01", {
+			method: "POST",
+			headers: { "Content-Type": "application/octet-stream" },
+			body: bodyStream,
+			duplex: "half",
+		}),
+		{ ASSETS: { async fetch() { return new Response("static"); } } },
+	);
+	assert.equal(wRes.status, 413);
+	assert.ok(workerChunks < 10, `Expected worker to stop reading stream early, read ${workerChunks} chunks`);
+
+	const listRes = await dispatchApiRoute({
+		method: "GET",
+		pathname: "/api/webhook/requests",
+		query: { bucket: "stream_cap_01" },
+		readBody: async () => ({}),
+	});
+	assert.equal(listRes.status, 200);
+	assert.equal(listRes.data.requests[0].oversized, true);
+	assert.ok(listRes.data.requests[0].bodyBytes > MAX_BODY_BYTES);
 });

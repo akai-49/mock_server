@@ -98,5 +98,7 @@ When `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are not set (such a
 
 ### Limits & Security
 
-- **Limits**: 200 requests per bucket (`LTRIM`), 24-hour TTL (`EXPIRE 86400`), 256 KB max raw body (larger payloads return `413` and store a marker).
+- **Limits**: 200 requests per bucket (`LTRIM`), 24-hour TTL (`EXPIRE 86400`), 256 KB max raw body. `Content-Length` is checked first and streaming readers (Node, Cloudflare Workers, Vercel) stop at `maxBodyBytes + 1` without buffering the rest, returning `413` and storing an oversized marker.
+- **SSRF Guard (`POST /api/webhook/send`)**: Rejects non-HTTP(S) URLs, private/loopback/local hostnames, and sends with `redirect: "manual"` (3xx responses are returned as-is and never followed). On Node.js, hostnames are also resolved via `dns.lookup(host, { all: true })` and rejected if any returned IPv4/IPv6 (including IPv4-mapped IPv6) address is loopback, private, link-local, CGNAT, unspecified, or metadata. On Cloudflare Workers where `node:dns` is unavailable, only the hostname check applies.
+- **Secret Handling**: Bucket signing secrets are kept in memory only on the client (never persisted in `localStorage`; any legacy `wh_lab_secret_*` keys are cleared on load). The UI displays a "secret is set" hint from the server's `hasSecret` flag and only sends `secret` when edited.
 - **Security**: Bucket IDs are unguessable random strings (`^[A-Za-z0-9_-]{8,64}$`), but anyone with the bucket URL or ID can read or send to it. **Do not send real customer data or production secrets.**

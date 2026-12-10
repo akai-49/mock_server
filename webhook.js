@@ -194,6 +194,8 @@ function tryParseJson(text) {
  * @param {Buffer|Uint8Array|string} [params.rawBody] Raw request body bytes.
  * @param {object} [params.store] Storage backend.
  * @param {number} [params.maxBodyBytes] Max allowed body size in bytes.
+ * @param {boolean} [params.oversized] Whether a streaming reader already detected an oversized body.
+ * @param {number} [params.oversizedBytes] Byte count observed when streaming stopped.
  * @param {boolean} [params.canDropSocket] Whether runtime supports raw socket destruction.
  * @param {Record<string, string | undefined>} [params.env] Optional env bindings.
  * @returns {Promise<{ status: number, headers: Record<string, string>, rawBody: string, dropConnection?: boolean } | null>}
@@ -206,6 +208,8 @@ export async function dispatchWebhookRoute({
 	rawBody = Buffer.alloc(0),
 	store,
 	maxBodyBytes = MAX_BODY_BYTES,
+	oversized = false,
+	oversizedBytes,
 	canDropSocket = false,
 	env = {},
 }) {
@@ -230,7 +234,12 @@ export async function dispatchWebhookRoute({
 	const idempotencyKey = normHeaders["x-msuite-idempotency-key"] || null;
 	const testMode = String(normHeaders["x-msuite-test"] || "").toLowerCase() === "true";
 
-	if (bodyBuf.byteLength > maxBodyBytes) {
+	const observedBytes =
+		typeof oversizedBytes === "number" && Number.isFinite(oversizedBytes)
+			? oversizedBytes
+			: bodyBuf.byteLength;
+
+	if (oversized || bodyBuf.byteLength > maxBodyBytes) {
 		const markerRecord = {
 			id: crypto.randomUUID(),
 			time: new Date(nowMs).toISOString(),
@@ -239,7 +248,7 @@ export async function dispatchWebhookRoute({
 			query,
 			headers: normHeaders,
 			rawBody: "",
-			bodyBytes: bodyBuf.byteLength,
+			bodyBytes: observedBytes,
 			oversized: true,
 			parsedJson: null,
 			verdict: {
@@ -336,6 +345,76 @@ function isPrivateIpv4(ip) {
 }
 
 /**
+ * Expand an IPv6 address into 8 lowercase 4-hex-digit groups, handling `::` and embedded IPv4.
+ *
+ * @param {string} ip Raw IPv6 string.
+ * @returns {number[] | null} Array of 8 16-bit group integers or null if invalid.
+ */
+function parseIpv6Groups(ip) {
+	let work = ip.toLowerCase();
+	const zoneIdx = work.indexOf("%");
+	if (zoneIdx !== -1) work = work.slice(0, zoneIdx);
+
+	const lastColon = work.lastIndexOf(":");
+	if (lastColon !== -1 && work.slice(lastColon + 1).includes(".")) {
+		const ipv4Part = work.slice(lastColon + 1);
+		const octets = ipv4Part.split(".").map(Number);
+		if (octets.length !== 4 || octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+			return null;
+		}
+		const hi = ((octets[0] << 8) | octets[1]).toString(16);
+		const lo = ((octets[2] << 8) | octets[3]).toString(16);
+		work = `${work.slice(0, lastColon)}:${hi}:${lo}`;
+	}
+
+	const halves = work.split("::");
+	if (halves.length > 2) return null;
+
+	const left = halves[0] ? halves[0].split(":").filter(Boolean) : [];
+	const right = halves.length === 2 && halves[1] ? halves[1].split(":").filter(Boolean) : [];
+	const missing = halves.length === 2 ? 8 - (left.length + right.length) : 0;
+	if (missing < 0 || (halves.length === 1 && left.length !== 8)) return null;
+
+	const full = [...left, ...Array(missing).fill("0"), ...right];
+	if (full.length !== 8) return null;
+
+	const groups = full.map((g) => Number.parseInt(g, 16));
+	if (groups.some((n) => !Number.isInteger(n) || n < 0 || n > 0xffff)) return null;
+	return groups;
+}
+
+/**
+ * Check whether an IPv6 address is loopback, unspecified, link-local, ULA, or IPv4-mapped private.
+ *
+ * @param {string} ip IPv6 address string.
+ * @returns {boolean} True if blocked.
+ */
+function isPrivateIpv6(ip) {
+	const groups = parseIpv6Groups(ip);
+	if (!groups) return true;
+	const isZeroPrefix = groups.slice(0, 7).every((g) => g === 0);
+	if (isZeroPrefix && (groups[7] === 0 || groups[7] === 1)) return true;
+
+	// IPv4-mapped IPv6 (::ffff:0:0/96)
+	if (groups.slice(0, 5).every((g) => g === 0) && groups[5] === 0xffff) {
+		const ipv4 = [
+			(groups[6] >> 8) & 0xff,
+			groups[6] & 0xff,
+			(groups[7] >> 8) & 0xff,
+			groups[7] & 0xff,
+		].join(".");
+		return isPrivateIpv4(ipv4);
+	}
+
+	const first = groups[0];
+	// ULA fc00::/7
+	if ((first & 0xfe00) === 0xfc00) return true;
+	// Link-local fe80::/10
+	if ((first & 0xffc0) === 0xfe80) return true;
+	return false;
+}
+
+/**
  * Check whether a hostname is a loopback, private IP, or local domain.
  *
  * @param {string} hostname URL hostname (without brackets for IPv6).
@@ -357,12 +436,69 @@ export function isBlockedHost(hostname) {
 	}
 	const ipVer = net.isIP(clean);
 	if (ipVer === 4) return isPrivateIpv4(clean);
-	if (ipVer === 6) {
-		if (clean === "::1" || clean === "::") return true;
-		if (clean.startsWith("::ffff:")) return isPrivateIpv4(clean.slice(7));
-		if (clean.startsWith("fc") || clean.startsWith("fd") || clean.startsWith("fe80")) return true;
-	}
+	if (ipVer === 6) return isPrivateIpv6(clean);
 	return false;
+}
+
+let cachedDnsLookup;
+
+/**
+ * Lazily resolve Node's `dns.lookup` when available (returns null in runtimes without DNS support).
+ *
+ * @returns {Promise<((hostname: string, opts: { all: true }) => Promise<Array<{ address: string, family: number }>>) | null>}
+ */
+async function getDefaultDnsLookup() {
+	if (cachedDnsLookup !== undefined) return cachedDnsLookup;
+	try {
+		const dns = await import("node:dns/promises");
+		if (typeof dns.lookup === "function") {
+			cachedDnsLookup = (hostname, opts) => dns.lookup(hostname, opts);
+			return cachedDnsLookup;
+		}
+	} catch {
+		// Runtime does not expose node:dns/promises (e.g., Cloudflare Workers)
+	}
+	cachedDnsLookup = null;
+	return null;
+}
+
+/**
+ * Resolve a hostname via DNS and reject if any returned IP is private, loopback, link-local, CGNAT, unspecified, or metadata.
+ *
+ * @param {string} hostname Target hostname.
+ * @param {(hostname: string, opts: { all: true }) => Promise<Array<{ address: string, family?: number }>>} [dnsLookupFn] Optional DNS lookup function.
+ * @returns {Promise<void>}
+ */
+export async function assertPublicDnsResolution(hostname, dnsLookupFn) {
+	const clean = String(hostname || "")
+		.trim()
+		.toLowerCase()
+		.replace(/^\[|\]$/g, "");
+	if (net.isIP(clean) !== 0) return;
+
+	const lookup = dnsLookupFn || (await getDefaultDnsLookup());
+	if (!lookup) return;
+
+	let answers;
+	try {
+		answers = await lookup(clean, { all: true });
+	} catch (err) {
+		if (String(err?.message || "").toLowerCase().includes("not implemented")) {
+			return;
+		}
+		throw httpError(`Failed to resolve target host ${hostname}.`, 400);
+	}
+
+	if (!Array.isArray(answers) || answers.length === 0) {
+		throw httpError(`Target host ${hostname} did not resolve to any IP address.`, 400);
+	}
+
+	for (const entry of answers) {
+		const addr = typeof entry === "string" ? entry : entry?.address;
+		if (!addr || isBlockedHost(addr)) {
+			throw httpError("Target host resolved to a blocked private, loopback, or metadata IP.", 400);
+		}
+	}
 }
 
 /**
@@ -409,6 +545,7 @@ export function validateOutboundUrl(rawUrl, allowedHosts = SENDER_ALLOWED_HOSTS)
  * @param {unknown} params.payload JSON payload object or raw JSON string.
  * @param {string} [params.deliveryId] Optional `X-MSuite-Idempotency-Key`.
  * @param {typeof fetch} [params.fetchFn] Fetch implementation.
+ * @param {(hostname: string, opts: { all: true }) => Promise<Array<{ address: string, family?: number }>>} [params.dnsLookupFn] Optional DNS lookup override.
  * @param {string[]} [params.allowedHosts] Optional host allow-list.
  * @returns {Promise<{ ok: boolean, status: number, body: string, durationMs: number }>}
  */
@@ -419,9 +556,11 @@ export async function sendInboundWebhook({
 	payload,
 	deliveryId = "",
 	fetchFn = fetch,
+	dnsLookupFn,
 	allowedHosts = SENDER_ALLOWED_HOSTS,
 }) {
 	const parsedUrl = validateOutboundUrl(url, allowedHosts);
+	await assertPublicDnsResolution(parsedUrl.hostname, dnsLookupFn);
 
 	let rawBody;
 	if (typeof payload === "string") {
@@ -459,6 +598,7 @@ export async function sendInboundWebhook({
 			method: "POST",
 			headers,
 			body: rawBody,
+			redirect: "manual",
 			signal: controller.signal,
 		});
 		const bodyText = await res.text();

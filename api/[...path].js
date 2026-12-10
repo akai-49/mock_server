@@ -1,31 +1,60 @@
 import { dispatchApiRoute } from "../routes.js";
-import { dispatchWebhookRoute } from "../webhook.js";
+import { dispatchWebhookRoute, MAX_BODY_BYTES as WEBHOOK_MAX_BODY_BYTES } from "../webhook.js";
 
 export const config = {
 	maxDuration: 15,
 };
 
 /**
- * Read raw request body bytes from a Vercel Node request.
+ * Read raw request body bytes from a Vercel Node request while enforcing `maxBodyBytes`.
  *
  * @param {import("http").IncomingMessage & { body?: any, rawBody?: Buffer }} req Incoming request.
- * @returns {Promise<Buffer>} Raw body buffer.
+ * @param {number} [maxBodyBytes] Maximum allowed body size in bytes.
+ * @returns {Promise<{ rawBody: Buffer, oversized: boolean, bodyBytes: number }>} Body read result.
  */
-async function readRawBody(req) {
-	if (Buffer.isBuffer(req.rawBody)) return req.rawBody;
-	if (Buffer.isBuffer(req.body)) return req.body;
-	if (typeof req.body === "string") return Buffer.from(req.body, "utf8");
+async function readRawBody(req, maxBodyBytes = WEBHOOK_MAX_BODY_BYTES) {
+	const contentLength = Number(req.headers?.["content-length"]);
+	if (Number.isFinite(contentLength) && contentLength > maxBodyBytes) {
+		return { rawBody: Buffer.alloc(0), oversized: true, bodyBytes: contentLength };
+	}
+	if (Buffer.isBuffer(req.rawBody)) {
+		return req.rawBody.byteLength > maxBodyBytes
+			? { rawBody: Buffer.alloc(0), oversized: true, bodyBytes: req.rawBody.byteLength }
+			: { rawBody: req.rawBody, oversized: false, bodyBytes: req.rawBody.byteLength };
+	}
+	if (Buffer.isBuffer(req.body)) {
+		return req.body.byteLength > maxBodyBytes
+			? { rawBody: Buffer.alloc(0), oversized: true, bodyBytes: req.body.byteLength }
+			: { rawBody: req.body, oversized: false, bodyBytes: req.body.byteLength };
+	}
+	if (typeof req.body === "string") {
+		const buf = Buffer.from(req.body, "utf8");
+		return buf.byteLength > maxBodyBytes
+			? { rawBody: Buffer.alloc(0), oversized: true, bodyBytes: buf.byteLength }
+			: { rawBody: buf, oversized: false, bodyBytes: buf.byteLength };
+	}
 	if (req.readable && !req.readableEnded && typeof req[Symbol.asyncIterator] === "function") {
 		const chunks = [];
+		let totalBytes = 0;
 		for await (const chunk of req) {
-			chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+			const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+			totalBytes += buf.byteLength;
+			if (totalBytes > maxBodyBytes) {
+				return { rawBody: Buffer.alloc(0), oversized: true, bodyBytes: totalBytes };
+			}
+			chunks.push(buf);
 		}
-		if (chunks.length > 0) return Buffer.concat(chunks);
+		if (chunks.length > 0) {
+			return { rawBody: Buffer.concat(chunks), oversized: false, bodyBytes: totalBytes };
+		}
 	}
 	if (req.body && typeof req.body === "object") {
-		return Buffer.from(JSON.stringify(req.body), "utf8");
+		const buf = Buffer.from(JSON.stringify(req.body), "utf8");
+		return buf.byteLength > maxBodyBytes
+			? { rawBody: Buffer.alloc(0), oversized: true, bodyBytes: buf.byteLength }
+			: { rawBody: buf, oversized: false, bodyBytes: buf.byteLength };
 	}
-	return Buffer.alloc(0);
+	return { rawBody: Buffer.alloc(0), oversized: false, bodyBytes: 0 };
 }
 
 /**
@@ -43,13 +72,15 @@ export default async function handler(req, res) {
 	const query = Object.fromEntries(url.searchParams.entries());
 
 	if (pathname.startsWith("/hook/")) {
-		const rawBody = await readRawBody(req);
+		const { rawBody, oversized, bodyBytes } = await readRawBody(req);
 		const hookResult = await dispatchWebhookRoute({
 			method,
 			pathname,
 			query,
 			headers: req.headers,
 			rawBody,
+			oversized,
+			oversizedBytes: oversized ? bodyBytes : undefined,
 			canDropSocket: Boolean(res.socket && typeof res.socket.destroy === "function"),
 		});
 		if (hookResult?.dropConnection) {

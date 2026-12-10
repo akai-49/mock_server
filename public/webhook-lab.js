@@ -1,7 +1,23 @@
 const BUCKET_STORAGE_KEY = "wh_lab_bucket_id";
-const SECRET_STORAGE_PREFIX = "wh_lab_secret_";
+const LEGACY_SECRET_STORAGE_PREFIX = "wh_lab_secret_";
 const POLL_INTERVAL_MS = 3000;
 const BUCKET_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+
+/**
+ * Remove any legacy `wh_lab_secret_*` entries from localStorage so secrets stay in memory only.
+ */
+function purgeLegacySecretStorage() {
+	const keysToRemove = [];
+	for (let i = 0; i < localStorage.length; i += 1) {
+		const key = localStorage.key(i);
+		if (key && key.startsWith(LEGACY_SECRET_STORAGE_PREFIX)) {
+			keysToRemove.push(key);
+		}
+	}
+	for (const key of keysToRemove) {
+		localStorage.removeItem(key);
+	}
+}
 
 /**
  * Escape HTML special characters for safe DOM insertion.
@@ -108,6 +124,7 @@ function initReceiverTab() {
 	const cfgFailNext = document.getElementById("wh-cfg-fail-next");
 	const cfgDropNext = document.getElementById("wh-cfg-drop-next");
 	const cfgSecret = document.getElementById("wh-cfg-secret");
+	const cfgSecretHint = document.getElementById("wh-cfg-secret-hint");
 	const cfgBody = document.getElementById("wh-cfg-body");
 	const saveCfgBtn = document.getElementById("wh-save-config");
 	const cfgFeedback = document.getElementById("wh-config-feedback");
@@ -125,6 +142,8 @@ function initReceiverTab() {
 
 	if (!bucketLabel || !captureUrlInput || !reqListEl) return;
 
+	purgeLegacySecretStorage();
+
 	let bucketId = localStorage.getItem(BUCKET_STORAGE_KEY);
 	if (!bucketId || !BUCKET_ID_RE.test(bucketId)) {
 		bucketId = generateBucketId();
@@ -135,14 +154,36 @@ function initReceiverTab() {
 	let selectedId = null;
 	let requestsCache = [];
 	let loading = false;
+	let inMemorySecret = "";
+	let secretEdited = false;
+	let serverHasSecret = false;
 
 	/**
-	 * Render current bucket ID, capture URL, and restore saved local secret.
+	 * Update the signing secret input placeholder and hint from server `hasSecret` state.
+	 */
+	function updateSecretHint() {
+		if (!cfgSecret) return;
+		if (serverHasSecret) {
+			cfgSecret.placeholder = "Secret is set on server (enter new value to replace)";
+			if (cfgSecretHint) {
+				cfgSecretHint.textContent = "Secret is set on server (kept in memory only when edited).";
+			}
+		} else {
+			cfgSecret.placeholder = "Optional HMAC-SHA256 secret";
+			if (cfgSecretHint) {
+				cfgSecretHint.textContent = "";
+			}
+		}
+	}
+
+	/**
+	 * Render current bucket ID, capture URL, and in-memory secret field.
 	 */
 	function renderBucketMeta() {
 		bucketLabel.textContent = bucketId;
 		captureUrlInput.value = `${window.location.origin}/hook/${bucketId}`;
-		cfgSecret.value = localStorage.getItem(`${SECRET_STORAGE_PREFIX}${bucketId}`) || "";
+		cfgSecret.value = inMemorySecret;
+		updateSecretHint();
 	}
 
 	/**
@@ -257,6 +298,7 @@ function initReceiverTab() {
 						class="wh-req-item ${isSel ? "is-selected" : ""}"
 						role="option"
 						aria-selected="${isSel}"
+						tabindex="${isSel ? "0" : "-1"}"
 						data-req-id="${esc(r.id)}"
 					>
 						<div class="wh-req-item-top">
@@ -297,6 +339,8 @@ function initReceiverTab() {
 				cfgFailNext.value = String(data.config.failNext ?? 0);
 				cfgDropNext.value = String(data.config.dropNext ?? 0);
 				cfgBody.value = data.config.replyBody ?? '{"ok":true}';
+				serverHasSecret = Boolean(data.config.hasSecret);
+				updateSecretHint();
 			}
 		} catch {
 			// Ignore transient load error on init
@@ -341,6 +385,9 @@ function initReceiverTab() {
 		localStorage.setItem(BUCKET_STORAGE_KEY, bucketId);
 		selectedId = null;
 		requestsCache = [];
+		inMemorySecret = "";
+		secretEdited = false;
+		serverHasSecret = false;
 		renderBucketMeta();
 		renderDuplicates([]);
 		renderRequests();
@@ -349,30 +396,63 @@ function initReceiverTab() {
 		urlFeedback.textContent = `Created new bucket: ${bucketId}`;
 	});
 
+	cfgSecret?.addEventListener("input", () => {
+		secretEdited = true;
+		inMemorySecret = cfgSecret.value;
+	});
+
+	reqListEl.addEventListener("keydown", (event) => {
+		const key = event.key;
+		if (key !== "ArrowDown" && key !== "ArrowUp" && key !== "Home" && key !== "End") {
+			return;
+		}
+		const items = Array.from(reqListEl.querySelectorAll(".wh-req-item"));
+		if (!items.length) return;
+
+		const currentIdx = items.indexOf(document.activeElement);
+		let nextIdx = 0;
+		if (key === "ArrowDown") {
+			nextIdx = currentIdx < 0 ? 0 : Math.min(items.length - 1, currentIdx + 1);
+		} else if (key === "ArrowUp") {
+			nextIdx = currentIdx < 0 ? items.length - 1 : Math.max(0, currentIdx - 1);
+		} else if (key === "Home") {
+			nextIdx = 0;
+		} else if (key === "End") {
+			nextIdx = items.length - 1;
+		}
+
+		event.preventDefault();
+		items.forEach((item, idx) => {
+			item.tabIndex = idx === nextIdx ? 0 : -1;
+		});
+		items[nextIdx].focus();
+	});
+
 	saveCfgBtn?.addEventListener("click", async () => {
 		cfgFeedback.textContent = "Saving config...";
-		const secretVal = cfgSecret.value;
-		if (secretVal) {
-			localStorage.setItem(`${SECRET_STORAGE_PREFIX}${bucketId}`, secretVal);
-		} else {
-			localStorage.removeItem(`${SECRET_STORAGE_PREFIX}${bucketId}`);
+		const payload = {
+			bucket: bucketId,
+			replyStatus: Number(cfgStatus.value) || 200,
+			delaySeconds: Number(cfgDelay.value) || 0,
+			failNext: Number(cfgFailNext.value) || 0,
+			dropNext: Number(cfgDropNext.value) || 0,
+			replyBody: cfgBody.value,
+		};
+		if (secretEdited) {
+			payload.secret = cfgSecret.value;
+			inMemorySecret = cfgSecret.value;
 		}
 		try {
 			const res = await fetch(`/api/webhook/config?bucket=${encodeURIComponent(bucketId)}`, {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					bucket: bucketId,
-					replyStatus: Number(cfgStatus.value) || 200,
-					delaySeconds: Number(cfgDelay.value) || 0,
-					failNext: Number(cfgFailNext.value) || 0,
-					dropNext: Number(cfgDropNext.value) || 0,
-					replyBody: cfgBody.value,
-					secret: secretVal,
-				}),
+				body: JSON.stringify(payload),
 			});
 			const data = await res.json();
 			if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+			serverHasSecret = Boolean(data.config.hasSecret);
+			secretEdited = false;
+			updateSecretHint();
 			cfgFeedback.textContent = `Config saved (status ${data.config.replyStatus}, fail_next ${data.config.failNext}, drop_next ${data.config.dropNext}).`;
 		} catch (err) {
 			cfgFeedback.textContent = `Save failed: ${err.message}`;
@@ -438,6 +518,7 @@ function initInboundSenderTab() {
 	if (!urlInput || !payloadInput || !sendBtn) return;
 
 	const responseHistory = [];
+	let curlPreviewSeq = 0;
 
 	/**
 	 * Render the list of inbound send responses.
@@ -471,6 +552,7 @@ function initInboundSenderTab() {
 	 * Build and display the locally-signed `curl` command using WebCrypto.
 	 */
 	async function updateCurlPreview() {
+		const seq = ++curlPreviewSeq;
 		const target = urlInput.value.trim() || "https://your-msuite.example.com/api/webhooks/inbound";
 		const mode = authModeSelect.value;
 		const secret = secretInput.value;
@@ -491,10 +573,12 @@ function initInboundSenderTab() {
 			headerFlags.push(`-H ${shellQuote(`X-MSuite-Timestamp: ${ts}`)}`);
 			if (secret) {
 				const sig = await computeBrowserHmacHex(secret, ts, rawBody);
+				if (seq !== curlPreviewSeq) return;
 				headerFlags.push(`-H ${shellQuote(`X-MSuite-Signature: ${sig}`)}`);
 			}
 		}
 
+		if (seq !== curlPreviewSeq) return;
 		curlPreview.textContent = `curl -i -X POST ${shellQuote(target)} \\\n  ${headerFlags.join(" \\\n  ")} \\\n  -d ${shellQuote(rawBody)}`;
 	}
 
