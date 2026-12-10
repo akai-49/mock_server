@@ -4,6 +4,102 @@ import {
 	buildCapiPayload,
 	sendToMetaCapi,
 } from "./capi.js";
+import { getStore, validateBucketId } from "./store.js";
+import { sendInboundWebhook, summarizeDuplicates } from "./webhook.js";
+
+/**
+ * Dispatch Webhook Lab `/api/webhook/*` management and sender routes.
+ *
+ * @param {object} params Route parameters.
+ * @returns {Promise<{ status: number, data: unknown }>} JSON response descriptor.
+ */
+async function dispatchWebhookApiRoute({ method, pathname, query = {}, readBody, store, env = {}, fetchFn = fetch }) {
+	const activeStore = store || getStore(env);
+
+	if (pathname === "/api/webhook/requests") {
+		if (method === "GET") {
+			const bucket = validateBucketId(query.bucket);
+			const limit = query.limit ? Number(query.limit) : undefined;
+			const requests = await activeStore.listRequests(bucket, limit);
+			const duplicates = summarizeDuplicates(requests);
+			return { status: 200, data: { ok: true, bucket, requests, duplicates } };
+		}
+		if (method === "DELETE") {
+			const bucket = validateBucketId(query.bucket);
+			await activeStore.clearRequests(bucket);
+			return { status: 200, data: { ok: true, bucket } };
+		}
+		if (method === "POST") {
+			const body = await readBody();
+			const bucket = validateBucketId(query.bucket || body.bucket);
+			const record = body.record && typeof body.record === "object" ? body.record : body;
+			await activeStore.pushRequest(bucket, record);
+			return { status: 201, data: { ok: true, bucket } };
+		}
+		return { status: 405, data: { ok: false, error: "Method not allowed" } };
+	}
+
+	if (pathname === "/api/webhook/config") {
+		if (method === "GET") {
+			const bucket = validateBucketId(query.bucket);
+			const cfg = await activeStore.getConfig(bucket);
+			return {
+				status: 200,
+				data: {
+					ok: true,
+					bucket,
+					config: {
+						replyStatus: cfg.replyStatus,
+						delaySeconds: cfg.delaySeconds,
+						replyBody: cfg.replyBody,
+						failNext: cfg.failNext,
+						dropNext: cfg.dropNext,
+						hasSecret: Boolean(cfg.secret),
+					},
+				},
+			};
+		}
+		if (method === "POST") {
+			const body = await readBody();
+			const bucket = validateBucketId(query.bucket || body.bucket);
+			const saved = await activeStore.setConfig(bucket, body);
+			return {
+				status: 200,
+				data: {
+					ok: true,
+					bucket,
+					config: {
+						replyStatus: saved.replyStatus,
+						delaySeconds: saved.delaySeconds,
+						replyBody: saved.replyBody,
+						failNext: saved.failNext,
+						dropNext: saved.dropNext,
+						hasSecret: Boolean(saved.secret),
+					},
+				},
+			};
+		}
+		return { status: 405, data: { ok: false, error: "Method not allowed" } };
+	}
+
+	if (pathname === "/api/webhook/send") {
+		if (method !== "POST") {
+			return { status: 405, data: { ok: false, error: "Method not allowed" } };
+		}
+		const body = await readBody();
+		const result = await sendInboundWebhook({
+			url: body.url,
+			authMode: body.authMode,
+			secret: body.secret,
+			payload: body.payload,
+			deliveryId: body.deliveryId,
+			fetchFn,
+		});
+		return { status: 200, data: result };
+	}
+
+	return { status: 404, data: { ok: false, error: "API route not found" } };
+}
 
 /**
  * Dispatch shared `/api/*` routes for both the local Node server and Cloudflare Worker.
@@ -15,10 +111,14 @@ import {
 export async function dispatchApiRoute({
 	method,
 	pathname,
+	query = {},
 	readBody,
 	clientIp = "",
 	userAgent = "",
 	sendFn = sendToMetaCapi,
+	store,
+	env = {},
+	fetchFn = fetch,
 }) {
 	if (!pathname.startsWith("/api/")) {
 		return null;
@@ -29,6 +129,14 @@ export async function dispatchApiRoute({
 			return { status: 405, data: { ok: false, error: "Method not allowed" } };
 		}
 		return { status: 200, data: { ok: true, service: "meta-capi-test-site" } };
+	}
+
+	if (pathname.startsWith("/api/webhook/")) {
+		try {
+			return await dispatchWebhookApiRoute({ method, pathname, query, readBody, store, env, fetchFn });
+		} catch (err) {
+			return { status: err.statusCode || 400, data: { ok: false, error: err.message } };
+		}
 	}
 
 	const postRoutes = new Set(["/api/capi/send", "/api/capi/batch", "/api/form-submit"]);

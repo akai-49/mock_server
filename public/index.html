@@ -123,6 +123,14 @@
 						<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="7" height="6" rx="1.5"></rect><rect x="15" y="3" width="7" height="6" rx="1.5"></rect><rect x="8.5" y="15" width="7" height="6" rx="1.5"></rect><path d="M5.5 9v3h13V9"></path><path d="M12 12v3"></path></svg>
 						<span>Architecture &amp; Pipeline</span>
 					</button>
+					<button class="nav-tab" data-tab="webhook-receiver-tab" role="tab" aria-selected="false" type="button">
+						<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"></path></svg>
+						<span>Webhook Receiver</span>
+					</button>
+					<button class="nav-tab" data-tab="inbound-sender-tab" role="tab" aria-selected="false" type="button">
+						<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+						<span>Inbound Sender</span>
+					</button>
 				</nav>
 
 				<!-- TAB 1: 18 Standard Events & Custom Event Editor -->
@@ -634,6 +642,221 @@
 									<span class="meta-label">Data Privacy</span>
 									<code class="meta-code">SHA-256 One-Way Hash</code>
 								</div>
+							</div>
+						</div>
+					</div>
+				</section>
+
+				<!-- TAB 5: Webhook Receiver -->
+				<section id="webhook-receiver-tab" class="tab-panel" hidden>
+					<div class="card">
+						<div class="card-header">
+							<div>
+								<div class="title-with-badge">
+									<h2>Webhook Receiver Bucket</h2>
+									<span class="badge badge-accent">Outbound MSuite Tests</span>
+								</div>
+								<p class="card-subtitle">
+									Point MSuite's Send Webhook step at your private bucket URL. Accepts any HTTP method and content type; keeps raw bytes for HMAC-SHA256 verification.
+								</p>
+							</div>
+							<div class="card-header-actions">
+								<button id="wh-new-bucket" class="btn btn-outline btn-sm" type="button">New bucket</button>
+							</div>
+						</div>
+
+						<div class="wh-bucket-bar">
+							<div class="form-field wh-bucket-url-field">
+								<label for="wh-capture-url">Public Capture URL (Bucket: <code id="wh-bucket-id-label">...</code>)</label>
+								<div class="wh-copy-row">
+									<input id="wh-capture-url" type="text" readonly aria-label="Public capture URL" />
+									<button id="wh-copy-url" class="btn btn-primary btn-sm" type="button">Copy URL</button>
+								</div>
+							</div>
+						</div>
+						<div id="wh-url-feedback" class="feedback-banner" role="status" aria-live="polite"></div>
+					</div>
+
+					<div class="card">
+						<div class="card-header">
+							<div>
+								<h2>Bucket Response &amp; Verification Config</h2>
+								<p class="card-subtitle">Applies to subsequent requests arriving at this bucket.</p>
+							</div>
+							<button id="wh-save-config" class="btn btn-primary btn-sm" type="button">Save Config</button>
+						</div>
+
+						<div class="form-row form-row-4">
+							<div class="form-field">
+								<label for="wh-cfg-status">Reply Status</label>
+								<input id="wh-cfg-status" type="number" min="100" max="599" value="200" />
+							</div>
+							<div class="form-field">
+								<label for="wh-cfg-delay">Delay (sec, max 10)</label>
+								<input id="wh-cfg-delay" type="number" min="0" max="10" step="0.5" value="0" />
+							</div>
+							<div class="form-field">
+								<label for="wh-cfg-fail-next">fail_next (503 count)</label>
+								<input id="wh-cfg-fail-next" type="number" min="0" value="0" />
+							</div>
+							<div class="form-field">
+								<label for="wh-cfg-drop-next">drop_next (drop count)</label>
+								<input id="wh-cfg-drop-next" type="number" min="0" value="0" />
+							</div>
+						</div>
+
+						<div class="form-row form-row-2 wh-mt-sm">
+							<div class="form-field">
+								<label for="wh-cfg-secret">Signing Secret <small class="text-muted">(for X-MSuite-Signature)</small></label>
+								<input id="wh-cfg-secret" type="password" placeholder="Optional HMAC-SHA256 secret" autocomplete="off" />
+							</div>
+							<div class="form-field">
+								<label for="wh-cfg-body">Reply Body</label>
+								<textarea id="wh-cfg-body" rows="2" spellcheck="false">{"ok":true}</textarea>
+							</div>
+						</div>
+						<div id="wh-config-feedback" class="feedback-banner" role="status" aria-live="polite"></div>
+					</div>
+
+					<div class="card">
+						<div class="card-header">
+							<div>
+								<div class="title-with-badge">
+									<h2>Captured Requests</h2>
+									<span id="wh-req-count" class="badge badge-counter">0</span>
+								</div>
+								<p class="card-subtitle">Newest first. Polls every 3s while active.</p>
+							</div>
+							<div class="card-header-actions">
+								<button id="wh-toggle-poll" class="btn btn-outline btn-sm" type="button">Pause</button>
+								<button id="wh-refresh-reqs" class="btn btn-outline btn-sm" type="button">Refresh</button>
+								<button id="wh-clear-reqs" class="btn btn-ghost btn-sm" type="button">Clear</button>
+							</div>
+						</div>
+
+						<div id="wh-reqs-status" class="feedback-banner" role="status" aria-live="polite"></div>
+
+						<div id="wh-duplicates-box" class="wh-duplicates-box" hidden>
+							<h3>Idempotency Keys (Duplicate Check)</h3>
+							<div id="wh-duplicates-list" class="wh-duplicates-list"></div>
+						</div>
+
+						<div class="wh-split">
+							<div id="wh-req-list" class="wh-req-list" role="listbox" aria-label="Captured webhook requests">
+								<div class="empty-state">
+									<p>No webhook requests captured yet.</p>
+									<small>Send a request to the capture URL above to inspect headers, body, and HMAC verdict.</small>
+								</div>
+							</div>
+							<div id="wh-req-detail" class="wh-req-detail" aria-live="polite">
+								<div class="empty-state">
+									<p>Select a request</p>
+									<small>Click or press Enter on any captured request to view its verdict, headers, and body.</small>
+								</div>
+							</div>
+						</div>
+					</div>
+				</section>
+
+				<!-- TAB 6: Inbound Sender -->
+				<section id="inbound-sender-tab" class="tab-panel" hidden>
+					<div class="card">
+						<div class="card-header">
+							<div>
+								<div class="title-with-badge">
+									<h2>Inbound Webhook Sender</h2>
+									<span class="badge badge-accent">Inbound MSuite Tests</span>
+								</div>
+								<p class="card-subtitle">
+									Send signed or Bearer-authenticated webhooks to a public MSuite endpoint via <code>POST /api/webhook/send</code>, or copy a locally-signed <code>curl</code> command.
+								</p>
+							</div>
+						</div>
+
+						<div class="form-row form-row-2">
+							<div class="form-field">
+								<label for="inb-url">Inbound URL</label>
+								<input id="inb-url" type="url" placeholder="https://your-msuite.example.com/api/webhooks/inbound" />
+							</div>
+							<div class="form-field">
+								<label for="inb-auth-mode">Auth Mode</label>
+								<select id="inb-auth-mode">
+									<option value="signature">MSuite Signature (HMAC-SHA256)</option>
+									<option value="bearer">Bearer Token</option>
+								</select>
+							</div>
+						</div>
+
+						<div class="form-row form-row-3 wh-mt-sm">
+							<div class="form-field">
+								<label for="inb-secret">Secret / Token</label>
+								<input id="inb-secret" type="password" placeholder="Signing secret or Bearer token" autocomplete="off" />
+							</div>
+							<div class="form-field">
+								<label for="inb-delivery-id">Delivery ID <small class="text-muted">(X-MSuite-Idempotency-Key)</small></label>
+								<div class="wh-copy-row">
+									<input id="inb-delivery-id" type="text" placeholder="Optional idempotency key" />
+									<button id="inb-gen-id" class="btn btn-outline btn-sm" type="button">UUID</button>
+								</div>
+							</div>
+							<div class="form-field">
+								<label for="inb-repeat-count">Repeat Count (N)</label>
+								<input id="inb-repeat-count" type="number" min="1" max="20" value="1" />
+							</div>
+						</div>
+
+						<div class="form-row form-row-2 wh-mt-sm">
+							<div class="form-field">
+								<label for="inb-id-mode">Repeat Delivery ID Mode</label>
+								<select id="inb-id-mode">
+									<option value="same">Repeat N times with the SAME delivery id</option>
+									<option value="new">New delivery id each time</option>
+								</select>
+							</div>
+						</div>
+
+						<div class="form-field wh-mt-sm">
+							<label for="inb-payload">JSON Payload</label>
+							<textarea id="inb-payload" class="wh-json-textarea" rows="6" spellcheck="false">{
+  "event": "lead.created",
+  "lead_id": "LEAD-1001",
+  "email": "test@example.com"
+}</textarea>
+						</div>
+
+						<div class="script-footer">
+							<div class="footer-buttons">
+								<button id="inb-send-btn" class="btn btn-primary" type="button">Send Webhook</button>
+								<button id="inb-copy-curl" class="btn btn-outline" type="button">Copy curl</button>
+							</div>
+							<div id="inb-feedback" class="feedback-banner" role="status" aria-live="polite"></div>
+						</div>
+					</div>
+
+					<div class="card">
+						<div class="card-header">
+							<div>
+								<h3>Ready-to-Copy curl Command</h3>
+								<p class="card-subtitle">Signature computed locally in your browser using WebCrypto.</p>
+							</div>
+						</div>
+						<pre id="inb-curl-preview" class="wh-pre"></pre>
+					</div>
+
+					<div class="card">
+						<div class="card-header">
+							<div>
+								<div class="title-with-badge">
+									<h3>Responses</h3>
+									<span id="inb-resp-count" class="badge badge-counter">0</span>
+								</div>
+							</div>
+							<button id="inb-clear-resp" class="btn btn-ghost btn-sm" type="button">Clear</button>
+						</div>
+						<div id="inb-responses" class="wh-responses-list">
+							<div class="empty-state">
+								<p>No requests sent yet.</p>
+								<small>Configure the target URL and click Send Webhook.</small>
 							</div>
 						</div>
 					</div>

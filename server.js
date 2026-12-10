@@ -3,6 +3,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { dispatchApiRoute } from "./routes.js";
+import { dispatchWebhookRoute } from "./webhook.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -99,19 +100,55 @@ function serveStatic(reqPath, res) {
 }
 
 /**
- * Handle HTTP requests for static assets and CAPI / form-submission endpoints.
+ * Read raw request body bytes from a Node HTTP request without parsing JSON.
+ *
+ * @param {http.IncomingMessage} req Incoming request.
+ * @returns {Promise<Buffer>} Raw request body buffer.
+ */
+async function readRawRequestBytes(req) {
+	const chunks = [];
+	for await (const chunk of req) {
+		chunks.push(chunk);
+	}
+	return Buffer.concat(chunks);
+}
+
+/**
+ * Handle HTTP requests for static assets, `/hook/*` capture, and `/api/*` endpoints.
  *
  * @param {http.IncomingMessage} req Incoming request.
  * @param {http.ServerResponse} res Response stream.
  */
 export async function handleRequest(req, res) {
 	const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+	const query = Object.fromEntries(url.searchParams.entries());
+
+	if (url.pathname.startsWith("/hook/")) {
+		const rawBody = await readRawRequestBytes(req);
+		const hookResult = await dispatchWebhookRoute({
+			method: req.method,
+			pathname: url.pathname,
+			query,
+			headers: req.headers,
+			rawBody,
+			canDropSocket: true,
+		});
+		if (hookResult?.dropConnection) {
+			req.socket?.destroy();
+			res.socket?.destroy();
+			return;
+		}
+		res.writeHead(hookResult.status, hookResult.headers);
+		res.end(hookResult.rawBody);
+		return;
+	}
 
 	if (url.pathname.startsWith("/api/")) {
 		const { clientIp, userAgent } = extractClientContext(req);
 		const result = await dispatchApiRoute({
 			method: req.method,
 			pathname: url.pathname,
+			query,
 			readBody: () => readJsonBody(req),
 			clientIp,
 			userAgent,

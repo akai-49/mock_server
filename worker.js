@@ -1,4 +1,5 @@
 import { dispatchApiRoute } from "./routes.js";
+import { dispatchWebhookRoute } from "./webhook.js";
 
 const MAX_BODY_BYTES = 1024 * 1024;
 
@@ -41,6 +42,25 @@ export default {
 	 */
 	async fetch(request, env) {
 		const url = new URL(request.url);
+		const query = Object.fromEntries(url.searchParams.entries());
+
+		if (url.pathname.startsWith("/hook/")) {
+			const rawBuf = new Uint8Array(await request.arrayBuffer());
+			const headers = Object.fromEntries(request.headers.entries());
+			const hookResult = await dispatchWebhookRoute({
+				method: request.method,
+				pathname: url.pathname,
+				query,
+				headers,
+				rawBody: rawBuf,
+				canDropSocket: false,
+				env,
+			});
+			return new Response(hookResult.rawBody, {
+				status: hookResult.status,
+				headers: hookResult.headers,
+			});
+		}
 
 		if (url.pathname.startsWith("/api/")) {
 			const forwarded = request.headers.get("x-forwarded-for");
@@ -53,9 +73,11 @@ export default {
 			const result = await dispatchApiRoute({
 				method: request.method,
 				pathname: url.pathname,
+				query,
 				readBody: () => readWorkerJsonBody(request),
 				clientIp,
 				userAgent,
+				env,
 			});
 
 			if (result.status >= 500) {

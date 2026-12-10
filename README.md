@@ -59,3 +59,44 @@ npm run cf:deploy    # Deploy to *.workers.dev (or custom domain)
 cd /Users/abhishek/Frappe/meta-capi-test-site
 npm test
 ```
+
+## Webhook Lab
+
+Two additional tabs — **Webhook Receiver** and **Inbound Sender** — turn this app into a shared hosted webhook test bench for MSuite outbound and inbound flows.
+
+### Vercel + Upstash Redis Setup
+
+Vercel serverless instances do not share process memory across invocations, so hosted deployments require Upstash Redis:
+
+1. In your Vercel project, open **Integrations / Marketplace** and add **Upstash Redis**.
+2. Ensure these environment variables are linked to your Vercel project:
+   - `UPSTASH_REDIS_REST_URL`
+   - `UPSTASH_REDIS_REST_TOKEN`
+3. Optional environment variables (with defaults):
+   - `MAX_REQUESTS_PER_BUCKET` (default `200`)
+   - `BUCKET_TTL_SECONDS` (default `86400` = 24 hours)
+   - `WEBHOOK_MAX_BODY_BYTES` (default `262144` = 256 KB)
+   - `MAX_DELAY_SECONDS` (default `10`)
+   - `SENDER_ALLOWED_HOSTS` (optional comma-separated hostname allow-list for `POST /api/webhook/send`)
+
+When `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are not set (such as local `npm start` and `npm test`), `store.js` automatically falls back to an in-memory `Map`.
+
+### Outbound Tests (Webhook Receiver tab)
+
+1. Open the **Webhook Receiver** tab. A private bucket ID is generated and saved in `localStorage` (click **New bucket** anytime for a fresh one).
+2. Copy your **Public Capture URL** (`https://<host>/hook/<bucket>`, any sub-path and HTTP method accepted).
+3. Point your MSuite **Send Webhook** step at that URL.
+4. Optionally configure **Reply Status**, **Delay**, `fail_next` (returns `503` N times), `drop_next` (drops socket in Node, returns `504` on Workers), **Reply Body**, and **Signing Secret** (`X-MSuite-Signature` = hex HMAC-SHA256 of `${X-MSuite-Timestamp}.${rawBody}`).
+5. Inspect incoming requests in real time, verify HMAC signatures, and check the **Idempotency Keys** panel for `DUPLICATE` deliveries.
+
+### Inbound Tests (Inbound Sender tab)
+
+1. Open the **Inbound Sender** tab.
+2. Enter your public MSuite **Inbound URL**, choose **MSuite Signature (HMAC-SHA256)** or **Bearer Token**, supply the secret, and edit the JSON payload.
+3. Choose **Repeat Count (N)** and whether to reuse the **SAME** `X-MSuite-Idempotency-Key` or generate a **new** one each time, then click **Send Webhook** (proxied via `POST /api/webhook/send`, which blocks loopback/private/local hosts).
+4. For local targets (such as `lemnia.localhost`), click **Copy curl** — the signature is computed locally in the browser with WebCrypto and the secret is never sent to this server.
+
+### Limits & Security
+
+- **Limits**: 200 requests per bucket (`LTRIM`), 24-hour TTL (`EXPIRE 86400`), 256 KB max raw body (larger payloads return `413` and store a marker).
+- **Security**: Bucket IDs are unguessable random strings (`^[A-Za-z0-9_-]{8,64}$`), but anyone with the bucket URL or ID can read or send to it. **Do not send real customer data or production secrets.**

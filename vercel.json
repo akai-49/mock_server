@@ -6,6 +6,7 @@
 	],
 	"routes": [
 		{ "src": "/api/(.*)", "dest": "/api/[...path].js" },
+		{ "src": "/hook/(.*)", "dest": "/api/[...path].js" },
 		{ "src": "/(.*)", "dest": "/public/$1" }
 	]
 }

@@ -1,3 +1,5 @@
+import { initWebhookLab } from "./webhook-lab.js";
+
 const SCRIPT_STORAGE_KEY = "meta_pixel_custom_script";
 
 export const STANDARD_EVENTS = [
@@ -836,3 +838,4 @@ function initOnStartup() {
 }
 
 initOnStartup();
+initWebhookLab();
