@@ -4,7 +4,7 @@ import {
 	buildCapiPayload,
 	sendToMetaCapi,
 } from "./capi.js";
-import { getStore, validateBucketId } from "./store.js";
+import { getStore, MAX_REQUESTS_PER_BUCKET, validateBucketId } from "./store.js";
 import { sendInboundWebhook, summarizeDuplicates } from "./webhook.js";
 
 /**
@@ -39,7 +39,16 @@ async function dispatchWebhookApiRoute({ method, pathname, query = {}, readBody,
 			const limit = query.limit ? Number(query.limit) : undefined;
 			const requests = await activeStore.listRequests(bucket, limit);
 			const duplicates = summarizeDuplicates(requests);
-			return { status: 200, data: { ok: true, bucket, requests, duplicates } };
+			return {
+				status: 200,
+				data: {
+					ok: true,
+					bucket,
+					requests,
+					duplicates,
+					maxRequestsPerBucket: MAX_REQUESTS_PER_BUCKET,
+				},
+			};
 		}
 		if (method === "DELETE") {
 			const bucket = validateBucketId(query.bucket);

@@ -62,7 +62,7 @@ npm test
 
 ## Webhook Lab
 
-Two additional tabs — **Webhook Receiver** and **Inbound Sender** — turn this app into a shared hosted webhook test bench for MSuite outbound and inbound flows.
+Three additional tabs — **Webhook Receiver**, **Inbound Sender**, and **Mentions** — turn this app into a shared hosted webhook test bench for MSuite outbound and inbound flows.
 
 ### Vercel + Upstash Redis Setup
 
@@ -95,6 +95,15 @@ When `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are not set (such a
 2. Enter your public MSuite **Inbound URL**, choose **MSuite Signature (HMAC-SHA256)** or **Bearer Token**, supply the secret, and edit the JSON payload.
 3. Choose **Repeat Count (N)** and whether to reuse the **SAME** `X-MSuite-Idempotency-Key` or generate a **new** one each time, then click **Send Webhook** (proxied via `POST /api/webhook/send`, which blocks loopback/private/local hosts).
 4. For local targets (such as `lemnia.localhost`), click **Copy curl** — the signature is computed locally in the browser with WebCrypto and the secret is never sent to this server.
+
+### Mentions Tab (Who Tagged Us)
+
+1. Open the **Mentions** tab. It shares the active bucket and polling state with **Webhook Receiver** (respecting **Pause** / **Resume**).
+2. **What it shows**: Extracts MSuite Social Mention snapshots (direct or wrapped in `doc`, `data`, `record`, `payload`, or `message.doc`), deduplicates by `dedupe_key`, and groups mentions by user (`username`, falling back to `sender_id` or `(unknown)`) with summary cards (total mentions, unique users, top tagger, by type), filters (interaction type, platform, search), sort options, and expandable rows showing each mention's text, type, timestamp, and safe `http:`/`https:` link.
+3. **Field map**: Expand **Field names (dotted path mapping)** to customize the dotted JSON paths for non-standard payload shapes; saved per bucket in `localStorage`.
+4. **CSV export**: Click **Download CSV** to export the grouped mentions with RFC-4180 quoting and spreadsheet formula-injection neutralization (`'`).
+5. **Test-request toggle**: Requests with `X-MSuite-Test: true` are excluded by default; check **Include test requests** to include them.
+6. **Limits**: `GET /api/webhook/requests` returns at most `MAX_REQUESTS_PER_BUCKET` (default `200`) requests per bucket; older requests are dropped and the tab displays the active limit.
 
 ### Limits & Security
 

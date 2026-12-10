@@ -1,4 +1,14 @@
+import {
+	DEFAULT_FIELD_MAP,
+	extractMention,
+	groupByUser,
+	safeHttpUrl,
+	summarize,
+	toCsv,
+} from "./mentions.js";
+
 const BUCKET_STORAGE_KEY = "wh_lab_bucket_id";
+const FIELD_MAP_STORAGE_PREFIX = "wh_lab_mentions_field_map_";
 const LEGACY_SECRET_STORAGE_PREFIX = "wh_lab_secret_";
 const POLL_INTERVAL_MS = 3000;
 const BUCKET_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
@@ -102,17 +112,108 @@ async function copyText(text) {
 }
 
 /**
- * Initialize both Webhook Receiver and Inbound Sender tabs.
+ * Initialize Webhook Receiver, Inbound Sender, and Mentions tabs with shared bucket state.
  */
 export function initWebhookLab() {
-	initReceiverTab();
+	purgeLegacySecretStorage();
+
+	let initialBucket = localStorage.getItem(BUCKET_STORAGE_KEY);
+	if (!initialBucket || !BUCKET_ID_RE.test(initialBucket)) {
+		initialBucket = generateBucketId();
+		localStorage.setItem(BUCKET_STORAGE_KEY, initialBucket);
+	}
+
+	const listeners = new Set();
+	const sharedState = {
+		bucketId: initialBucket,
+		paused: false,
+		requestsCache: [],
+		duplicates: [],
+		maxRequestsPerBucket: null,
+		loading: false,
+		errorMessage: "",
+		subscribe(fn) {
+			listeners.add(fn);
+			return () => listeners.delete(fn);
+		},
+		notify() {
+			for (const fn of listeners) fn(sharedState);
+		},
+		setBucketId(nextId) {
+			sharedState.bucketId = nextId;
+			localStorage.setItem(BUCKET_STORAGE_KEY, nextId);
+			sharedState.requestsCache = [];
+			sharedState.duplicates = [];
+			sharedState.errorMessage = "";
+			sharedState.notify();
+		},
+		togglePaused() {
+			sharedState.paused = !sharedState.paused;
+			sharedState.notify();
+			return sharedState.paused;
+		},
+		async fetchRequests({ showLoading = false } = {}) {
+			if (sharedState.loading) return;
+			sharedState.loading = true;
+			if (showLoading) {
+				sharedState.errorMessage = "";
+				sharedState.notify();
+			}
+			try {
+				const res = await fetch(`/api/webhook/requests?bucket=${encodeURIComponent(sharedState.bucketId)}`);
+				const data = await res.json();
+				if (!res.ok) {
+					throw new Error(data.error || `HTTP ${res.status}`);
+				}
+				sharedState.requestsCache = Array.isArray(data.requests) ? data.requests : [];
+				sharedState.duplicates = Array.isArray(data.duplicates) ? data.duplicates : [];
+				if (typeof data.maxRequestsPerBucket === "number") {
+					sharedState.maxRequestsPerBucket = data.maxRequestsPerBucket;
+				}
+				sharedState.errorMessage = "";
+			} catch (err) {
+				sharedState.errorMessage = err.message;
+			} finally {
+				sharedState.loading = false;
+				sharedState.notify();
+			}
+		},
+		async clearRequests() {
+			const res = await fetch(`/api/webhook/requests?bucket=${encodeURIComponent(sharedState.bucketId)}`, {
+				method: "DELETE",
+			});
+			if (!res.ok) throw new Error(`HTTP ${res.status}`);
+			sharedState.requestsCache = [];
+			sharedState.duplicates = [];
+			sharedState.errorMessage = "";
+			sharedState.notify();
+		},
+	};
+
+	initReceiverTab(sharedState);
 	initInboundSenderTab();
+	initMentionsTab(sharedState);
+
+	const receiverPanel = document.getElementById("webhook-receiver-tab");
+	const mentionsPanel = document.getElementById("mentions-tab");
+
+	sharedState.fetchRequests({ showLoading: true });
+	setInterval(() => {
+		if (sharedState.paused) return;
+		const receiverActive = receiverPanel && !receiverPanel.hidden;
+		const mentionsActive = mentionsPanel && !mentionsPanel.hidden;
+		if (receiverActive || mentionsActive) {
+			sharedState.fetchRequests();
+		}
+	}, POLL_INTERVAL_MS);
 }
 
 /**
  * Initialize the Webhook Receiver tab: bucket lifecycle, config form, polling, and detail view.
+ *
+ * @param {object} sharedState Shared bucket and request polling state.
  */
-function initReceiverTab() {
+function initReceiverTab(sharedState) {
 	const bucketLabel = document.getElementById("wh-bucket-id-label");
 	const captureUrlInput = document.getElementById("wh-capture-url");
 	const copyUrlBtn = document.getElementById("wh-copy-url");
@@ -138,22 +239,10 @@ function initReceiverTab() {
 	const dupList = document.getElementById("wh-duplicates-list");
 	const reqListEl = document.getElementById("wh-req-list");
 	const reqDetailEl = document.getElementById("wh-req-detail");
-	const receiverPanel = document.getElementById("webhook-receiver-tab");
 
 	if (!bucketLabel || !captureUrlInput || !reqListEl) return;
 
-	purgeLegacySecretStorage();
-
-	let bucketId = localStorage.getItem(BUCKET_STORAGE_KEY);
-	if (!bucketId || !BUCKET_ID_RE.test(bucketId)) {
-		bucketId = generateBucketId();
-		localStorage.setItem(BUCKET_STORAGE_KEY, bucketId);
-	}
-
-	let paused = false;
 	let selectedId = null;
-	let requestsCache = [];
-	let loading = false;
 	let inMemorySecret = "";
 	let secretEdited = false;
 	let serverHasSecret = false;
@@ -180,8 +269,8 @@ function initReceiverTab() {
 	 * Render current bucket ID, capture URL, and in-memory secret field.
 	 */
 	function renderBucketMeta() {
-		bucketLabel.textContent = bucketId;
-		captureUrlInput.value = `${window.location.origin}/hook/${bucketId}`;
+		bucketLabel.textContent = sharedState.bucketId;
+		captureUrlInput.value = `${window.location.origin}/hook/${sharedState.bucketId}`;
 		cfgSecret.value = inMemorySecret;
 		updateSecretHint();
 	}
@@ -272,6 +361,7 @@ function initReceiverTab() {
 	 * Render the captured request list (newest first).
 	 */
 	function renderRequests() {
+		const requestsCache = sharedState.requestsCache;
 		reqCountBadge.textContent = String(requestsCache.length);
 		if (!requestsCache.length) {
 			reqListEl.innerHTML = `
@@ -331,7 +421,7 @@ function initReceiverTab() {
 	 */
 	async function loadConfig() {
 		try {
-			const res = await fetch(`/api/webhook/config?bucket=${encodeURIComponent(bucketId)}`);
+			const res = await fetch(`/api/webhook/config?bucket=${encodeURIComponent(sharedState.bucketId)}`);
 			const data = await res.json();
 			if (res.ok && data.config) {
 				cfgStatus.value = String(data.config.replyStatus ?? 200);
@@ -347,53 +437,21 @@ function initReceiverTab() {
 		}
 	}
 
-	/**
-	 * Fetch captured requests for the current bucket from `/api/webhook/requests`.
-	 *
-	 * @param {{ showLoading?: boolean }} [opts] Options.
-	 */
-	async function fetchRequests({ showLoading = false } = {}) {
-		if (loading) return;
-		loading = true;
-		if (showLoading) {
-			reqsStatus.textContent = "Loading captured requests...";
-		}
-		try {
-			const res = await fetch(`/api/webhook/requests?bucket=${encodeURIComponent(bucketId)}`);
-			const data = await res.json();
-			if (!res.ok) {
-				throw new Error(data.error || `HTTP ${res.status}`);
-			}
-			requestsCache = Array.isArray(data.requests) ? data.requests : [];
-			renderDuplicates(data.duplicates || []);
-			renderRequests();
-			reqsStatus.textContent = "";
-		} catch (err) {
-			reqsStatus.textContent = `Error loading requests: ${err.message}`;
-		} finally {
-			loading = false;
-		}
-	}
-
 	copyUrlBtn?.addEventListener("click", async () => {
 		await copyText(captureUrlInput.value);
 		urlFeedback.textContent = "Capture URL copied to clipboard.";
 	});
 
 	newBucketBtn?.addEventListener("click", () => {
-		bucketId = generateBucketId();
-		localStorage.setItem(BUCKET_STORAGE_KEY, bucketId);
+		const nextId = generateBucketId();
 		selectedId = null;
-		requestsCache = [];
 		inMemorySecret = "";
 		secretEdited = false;
 		serverHasSecret = false;
-		renderBucketMeta();
-		renderDuplicates([]);
-		renderRequests();
+		sharedState.setBucketId(nextId);
 		loadConfig();
-		fetchRequests({ showLoading: true });
-		urlFeedback.textContent = `Created new bucket: ${bucketId}`;
+		sharedState.fetchRequests({ showLoading: true });
+		urlFeedback.textContent = `Created new bucket: ${nextId}`;
 	});
 
 	cfgSecret?.addEventListener("input", () => {
@@ -431,7 +489,7 @@ function initReceiverTab() {
 	saveCfgBtn?.addEventListener("click", async () => {
 		cfgFeedback.textContent = "Saving config...";
 		const payload = {
-			bucket: bucketId,
+			bucket: sharedState.bucketId,
 			replyStatus: Number(cfgStatus.value) || 200,
 			delaySeconds: Number(cfgDelay.value) || 0,
 			failNext: Number(cfgFailNext.value) || 0,
@@ -443,7 +501,7 @@ function initReceiverTab() {
 			inMemorySecret = cfgSecret.value;
 		}
 		try {
-			const res = await fetch(`/api/webhook/config?bucket=${encodeURIComponent(bucketId)}`, {
+			const res = await fetch(`/api/webhook/config?bucket=${encodeURIComponent(sharedState.bucketId)}`, {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify(payload),
@@ -460,39 +518,40 @@ function initReceiverTab() {
 	});
 
 	togglePollBtn?.addEventListener("click", () => {
-		paused = !paused;
-		togglePollBtn.textContent = paused ? "Resume" : "Pause";
+		const paused = sharedState.togglePaused();
 		reqsStatus.textContent = paused ? "Polling paused." : "Polling resumed.";
 	});
 
-	refreshReqsBtn?.addEventListener("click", () => fetchRequests({ showLoading: true }));
+	refreshReqsBtn?.addEventListener("click", () => sharedState.fetchRequests({ showLoading: true }));
 
 	clearReqsBtn?.addEventListener("click", async () => {
 		try {
-			const res = await fetch(`/api/webhook/requests?bucket=${encodeURIComponent(bucketId)}`, {
-				method: "DELETE",
-			});
-			if (!res.ok) throw new Error(`HTTP ${res.status}`);
-			requestsCache = [];
 			selectedId = null;
-			renderDuplicates([]);
-			renderRequests();
+			await sharedState.clearRequests();
 			reqsStatus.textContent = "Bucket cleared.";
 		} catch (err) {
 			reqsStatus.textContent = `Clear failed: ${err.message}`;
 		}
 	});
 
+	sharedState.subscribe(() => {
+		renderBucketMeta();
+		if (togglePollBtn) {
+			togglePollBtn.textContent = sharedState.paused ? "Resume" : "Pause";
+		}
+		if (sharedState.loading && sharedState.requestsCache.length === 0) {
+			reqsStatus.textContent = "Loading captured requests...";
+		} else if (sharedState.errorMessage) {
+			reqsStatus.textContent = `Error loading requests: ${sharedState.errorMessage}`;
+		} else if (reqsStatus.textContent.startsWith("Loading") || reqsStatus.textContent.startsWith("Error")) {
+			reqsStatus.textContent = "";
+		}
+		renderDuplicates(sharedState.duplicates);
+		renderRequests();
+	});
+
 	renderBucketMeta();
 	loadConfig();
-	fetchRequests({ showLoading: true });
-
-	setInterval(() => {
-		if (paused) return;
-		if (receiverPanel && !receiverPanel.hidden) {
-			fetchRequests();
-		}
-	}, POLL_INTERVAL_MS);
 }
 
 /**
@@ -668,4 +727,458 @@ function initInboundSenderTab() {
 	});
 
 	updateCurlPreview();
+}
+
+/**
+ * Load the saved field map for a bucket from `localStorage`, falling back to `DEFAULT_FIELD_MAP`.
+ *
+ * @param {string} bucketId Current bucket identifier.
+ * @returns {Record<string, string>} Dotted-path field map.
+ */
+function loadBucketFieldMap(bucketId) {
+	try {
+		const raw = localStorage.getItem(`${FIELD_MAP_STORAGE_PREFIX}${bucketId}`);
+		if (!raw) return { ...DEFAULT_FIELD_MAP };
+		const parsed = JSON.parse(raw);
+		if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+			return { ...DEFAULT_FIELD_MAP };
+		}
+		const merged = { ...DEFAULT_FIELD_MAP };
+		for (const key of Object.keys(DEFAULT_FIELD_MAP)) {
+			if (typeof parsed[key] === "string" && parsed[key].trim()) {
+				merged[key] = parsed[key].trim();
+			}
+		}
+		return merged;
+	} catch {
+		return { ...DEFAULT_FIELD_MAP };
+	}
+}
+
+/**
+ * Save a bucket's field map to `localStorage` (non-secret configuration).
+ *
+ * @param {string} bucketId Current bucket identifier.
+ * @param {Record<string, string>} fieldMap Dotted-path field map.
+ */
+function saveBucketFieldMap(bucketId, fieldMap) {
+	try {
+		localStorage.setItem(`${FIELD_MAP_STORAGE_PREFIX}${bucketId}`, JSON.stringify(fieldMap));
+	} catch {
+		// Ignore storage quota errors
+	}
+}
+
+/**
+ * Format an ISO or date-like timestamp string for display in the Mentions table.
+ *
+ * @param {string} value Timestamp string.
+ * @returns {string} Formatted local date/time or fallback.
+ */
+function formatMentionTime(value) {
+	if (!value) return "—";
+	const ms = Date.parse(value);
+	if (!Number.isFinite(ms)) return value;
+	return new Date(ms).toLocaleString();
+}
+
+/**
+ * Create a DOM element with optional class name and text content (never uses `innerHTML`).
+ *
+ * @param {string} tag HTML tag name.
+ * @param {string} [className] Optional CSS class name.
+ * @param {string} [text] Optional textContent.
+ * @returns {HTMLElement} Created element.
+ */
+function createEl(tag, className = "", text = "") {
+	const el = document.createElement(tag);
+	if (className) el.className = className;
+	if (text !== "") el.textContent = text;
+	return el;
+}
+
+/**
+ * Create an external link element using `safeHttpUrl`, or a muted `"—"` span if unsafe/empty.
+ *
+ * @param {string} rawUrl Candidate URL.
+ * @param {string} [label] Link label text.
+ * @returns {HTMLElement} Anchor or span element.
+ */
+function createSafeLinkEl(rawUrl, label = "View") {
+	const safe = safeHttpUrl(rawUrl);
+	if (!safe) {
+		return createEl("span", "text-muted", "—");
+	}
+	const a = document.createElement("a");
+	a.href = safe;
+	a.target = "_blank";
+	a.rel = "noopener noreferrer";
+	a.className = "mnt-link";
+	a.textContent = label;
+	a.addEventListener("click", (e) => e.stopPropagation());
+	return a;
+}
+
+/**
+ * Populate a `<select>` element with dynamic options while preserving the current selection.
+ *
+ * @param {HTMLSelectElement} selectEl Target select element.
+ * @param {string} defaultLabel Label for the empty `"all"` option.
+ * @param {string[]} values Sorted unique option values.
+ */
+function syncSelectOptions(selectEl, defaultLabel, values) {
+	if (!selectEl) return;
+	const current = selectEl.value;
+	const frag = document.createDocumentFragment();
+	const allOpt = document.createElement("option");
+	allOpt.value = "";
+	allOpt.textContent = defaultLabel;
+	frag.appendChild(allOpt);
+	for (const val of values) {
+		const opt = document.createElement("option");
+		opt.value = val;
+		opt.textContent = val;
+		frag.appendChild(opt);
+	}
+	selectEl.replaceChildren(frag);
+	if (values.includes(current)) {
+		selectEl.value = current;
+	} else {
+		selectEl.value = "";
+	}
+}
+
+/**
+ * Initialize the Mentions tab: shared bucket state, field map, filters, summary, table, and CSV export.
+ *
+ * @param {object} sharedState Shared bucket and request polling state.
+ */
+function initMentionsTab(sharedState) {
+	const bucketLabel = document.getElementById("mnt-bucket-id-label");
+	const limitNoteEl = document.getElementById("mnt-limit-note");
+	const captureUrlInput = document.getElementById("mnt-capture-url");
+	const copyUrlBtn = document.getElementById("mnt-copy-url");
+	const togglePollBtn = document.getElementById("mnt-toggle-poll");
+	const refreshBtn = document.getElementById("mnt-refresh");
+	const downloadCsvBtn = document.getElementById("mnt-download-csv");
+	const statusEl = document.getElementById("mnt-status");
+
+	const statTotal = document.getElementById("mnt-stat-total");
+	const statUsers = document.getElementById("mnt-stat-users");
+	const statTop = document.getElementById("mnt-stat-top");
+	const statTypes = document.getElementById("mnt-stat-types");
+
+	const searchInput = document.getElementById("mnt-search");
+	const filterTypeSelect = document.getElementById("mnt-filter-type");
+	const filterPlatformSelect = document.getElementById("mnt-filter-platform");
+	const sortSelect = document.getElementById("mnt-sort");
+	const includeTestCheckbox = document.getElementById("mnt-include-test");
+
+	const fieldMapInputs = Array.from(document.querySelectorAll("[data-map-key]"));
+	const saveMapBtn = document.getElementById("mnt-map-save");
+	const resetMapBtn = document.getElementById("mnt-map-reset");
+	const tableWrap = document.getElementById("mnt-table-wrap");
+
+	if (!tableWrap || !captureUrlInput) return;
+
+	let activeBucketId = sharedState.bucketId;
+	let fieldMap = loadBucketFieldMap(activeBucketId);
+	const expandedUsers = new Set();
+	let currentGroups = [];
+
+	/**
+	 * Sync the field map form inputs with `fieldMap`.
+	 */
+	function renderFieldMapInputs() {
+		for (const input of fieldMapInputs) {
+			const key = input.dataset.mapKey;
+			input.value = fieldMap[key] || DEFAULT_FIELD_MAP[key] || "";
+		}
+	}
+
+	/**
+	 * Sort grouped mentions according to the selected sort mode.
+	 *
+	 * @param {ReturnType<typeof groupByUser>} groups Grouped mentions.
+	 * @param {string} sortMode `"count" | "latest" | "name"`.
+	 * @returns {ReturnType<typeof groupByUser>} Sorted copy.
+	 */
+	function sortGroups(groups, sortMode) {
+		const copy = [...groups];
+		if (sortMode === "latest") {
+			copy.sort((a, b) => {
+				const ta = Date.parse(a.lastAt || "");
+				const tb = Date.parse(b.lastAt || "");
+				if (Number.isFinite(tb) && Number.isFinite(ta) && tb !== ta) {
+					return tb - ta;
+				}
+				if (Number.isFinite(tb) !== Number.isFinite(ta)) {
+					return Number.isFinite(tb) ? 1 : -1;
+				}
+				return b.count - a.count || a.who.localeCompare(b.who);
+			});
+		} else if (sortMode === "name") {
+			copy.sort((a, b) => a.who.localeCompare(b.who));
+		}
+		return copy;
+	}
+
+	/**
+	 * Build the empty-state DOM node explaining expected payload and capture URL.
+	 *
+	 * @param {string} captureUrl Active bucket capture URL.
+	 * @param {boolean} hasRawRequests Whether the bucket has requests that were filtered out.
+	 * @returns {HTMLElement} Empty state element.
+	 */
+	function buildEmptyState(captureUrl, hasRawRequests) {
+		const box = createEl("div", "mnt-empty");
+		if (hasRawRequests) {
+			box.appendChild(createEl("p", "", "No matching mentions found."));
+			box.appendChild(
+				createEl(
+					"small",
+					"",
+					"Try clearing filters, enabling \"Include test requests\", or adjusting Field names.",
+				),
+			);
+			return box;
+		}
+		box.appendChild(createEl("p", "", "No social mentions captured yet."));
+		box.appendChild(
+			createEl(
+				"small",
+				"",
+				"Expected MSuite Social Mention snapshot JSON (platform, interaction_type, username, sender_id, text, permalink, mentioned_at, dedupe_key). To send one, set the Social Mention automation's Send Webhook step to this URL:",
+			),
+		);
+		box.appendChild(document.createElement("br"));
+		box.appendChild(createEl("code", "", captureUrl));
+		return box;
+	}
+
+	/**
+	 * Render the Mentions summary, filter options, and expandable grouped table using `textContent`.
+	 */
+	function render() {
+		if (sharedState.bucketId !== activeBucketId) {
+			activeBucketId = sharedState.bucketId;
+			fieldMap = loadBucketFieldMap(activeBucketId);
+			expandedUsers.clear();
+			renderFieldMapInputs();
+		}
+
+		const captureUrl = `${window.location.origin}/hook/${sharedState.bucketId}`;
+		if (bucketLabel) bucketLabel.textContent = sharedState.bucketId;
+		captureUrlInput.value = captureUrl;
+		if (togglePollBtn) {
+			togglePollBtn.textContent = sharedState.paused ? "Resume" : "Pause";
+		}
+
+		if (limitNoteEl) {
+			limitNoteEl.textContent = sharedState.maxRequestsPerBucket
+				? ` Showing the latest ${sharedState.maxRequestsPerBucket} requests; older ones are dropped.`
+				: "";
+		}
+
+		if (sharedState.loading && sharedState.requestsCache.length === 0) {
+			statusEl.textContent = "Loading mentions...";
+			tableWrap.replaceChildren(createEl("div", "mnt-empty", "Loading captured requests..."));
+			return;
+		}
+
+		if (sharedState.errorMessage && sharedState.requestsCache.length === 0) {
+			statusEl.textContent = `Error loading requests: ${sharedState.errorMessage}`;
+			tableWrap.replaceChildren(createEl("div", "mnt-empty", `Failed to load: ${sharedState.errorMessage}`));
+			return;
+		}
+
+		if (sharedState.errorMessage) {
+			statusEl.textContent = `Error loading requests: ${sharedState.errorMessage}`;
+		} else if (statusEl.textContent.startsWith("Loading") || statusEl.textContent.startsWith("Error")) {
+			statusEl.textContent = "";
+		}
+
+		const includeTest = Boolean(includeTestCheckbox?.checked);
+		const extracted = sharedState.requestsCache
+			.map((req) => extractMention(req, fieldMap))
+			.filter((m) => m !== null && (includeTest || !m.isTest));
+
+		const allTypes = Array.from(new Set(extracted.map((m) => m.type).filter(Boolean))).sort();
+		const allPlatforms = Array.from(new Set(extracted.map((m) => m.platform).filter(Boolean))).sort();
+		syncSelectOptions(filterTypeSelect, "All types", allTypes);
+		syncSelectOptions(filterPlatformSelect, "All platforms", allPlatforms);
+
+		const selectedType = filterTypeSelect?.value || "";
+		const selectedPlatform = filterPlatformSelect?.value || "";
+		const query = (searchInput?.value || "").trim().toLowerCase();
+
+		const filtered = extracted.filter((m) => {
+			if (selectedType && m.type !== selectedType) return false;
+			if (selectedPlatform && m.platform !== selectedPlatform) return false;
+			if (query) {
+				const haystack = `${m.who}\n${m.whoId}\n${m.text}`.toLowerCase();
+				if (!haystack.includes(query)) return false;
+			}
+			return true;
+		});
+
+		const grouped = groupByUser(filtered);
+		currentGroups = sortGroups(grouped, sortSelect?.value || "count");
+		const summary = summarize(currentGroups);
+
+		statTotal.textContent = String(summary.totalMentions);
+		statUsers.textContent = String(summary.uniqueUsers);
+		statTop.textContent = summary.topUser || "—";
+		const typeEntries = Object.entries(summary.byType);
+		statTypes.textContent = typeEntries.length
+			? typeEntries.map(([k, v]) => `${k}: ${v}`).join(", ")
+			: "—";
+
+		if (currentGroups.length === 0) {
+			tableWrap.replaceChildren(buildEmptyState(captureUrl, sharedState.requestsCache.length > 0));
+			return;
+		}
+
+		const table = createEl("table", "mnt-table");
+		const thead = document.createElement("thead");
+		const headRow = document.createElement("tr");
+		for (const label of ["User", "ID", "Count", "Last Mentioned", "Types", "Platform", "Latest Link"]) {
+			headRow.appendChild(createEl("th", "", label));
+		}
+		thead.appendChild(headRow);
+		table.appendChild(thead);
+
+		const tbody = document.createElement("tbody");
+
+		for (const group of currentGroups) {
+			const isExpanded = expandedUsers.has(group.who);
+			const row = createEl("tr", "mnt-group-row");
+			row.tabIndex = 0;
+			row.setAttribute("aria-expanded", String(isExpanded));
+
+			const toggleRow = () => {
+				if (expandedUsers.has(group.who)) {
+					expandedUsers.delete(group.who);
+				} else {
+					expandedUsers.add(group.who);
+				}
+				render();
+			};
+
+			row.addEventListener("click", toggleRow);
+			row.addEventListener("keydown", (event) => {
+				if (event.key === "Enter" || event.key === " ") {
+					event.preventDefault();
+					toggleRow();
+				}
+			});
+
+			const userTd = document.createElement("td");
+			const expandSpan = createEl("span", "mnt-expand-cell");
+			expandSpan.appendChild(createEl("span", "mnt-caret", isExpanded ? "▾" : "▸"));
+			expandSpan.appendChild(createEl("span", "", group.who));
+			userTd.appendChild(expandSpan);
+			row.appendChild(userTd);
+
+			row.appendChild(createEl("td", "", group.whoId || "—"));
+			row.appendChild(createEl("td", "", String(group.count)));
+			row.appendChild(createEl("td", "", formatMentionTime(group.lastAt)));
+			const typesText = Object.entries(group.types)
+				.map(([k, v]) => `${k} (${v})`)
+				.join(", ");
+			row.appendChild(createEl("td", "", typesText || "—"));
+			row.appendChild(createEl("td", "", group.platforms.join(", ") || "—"));
+
+			const linkTd = document.createElement("td");
+			linkTd.appendChild(createSafeLinkEl(group.latest?.link || "", "Open"));
+			row.appendChild(linkTd);
+
+			tbody.appendChild(row);
+
+			if (isExpanded) {
+				const detailRow = createEl("tr", "mnt-detail-row");
+				const detailTd = document.createElement("td");
+				detailTd.colSpan = 7;
+
+				const list = createEl("ul", "mnt-mention-list");
+				for (const m of group.mentions) {
+					const item = createEl("li", "mnt-mention-item");
+					const meta = createEl("div", "mnt-mention-meta");
+					meta.appendChild(createEl("span", "badge badge-subtle", m.type || "mention"));
+					if (m.platform) meta.appendChild(createEl("span", "badge badge-subtle", m.platform));
+					if (m.isTest) meta.appendChild(createEl("span", "badge badge-accent", "TEST"));
+					meta.appendChild(createEl("span", "", formatMentionTime(m.at)));
+					if (m.link) {
+						meta.appendChild(createSafeLinkEl(m.link, "Open link"));
+					}
+					item.appendChild(meta);
+					item.appendChild(createEl("div", "mnt-mention-text", m.text || "(no text)"));
+					list.appendChild(item);
+				}
+
+				detailTd.appendChild(list);
+				detailRow.appendChild(detailTd);
+				tbody.appendChild(detailRow);
+			}
+		}
+
+		table.appendChild(tbody);
+		tableWrap.replaceChildren(table);
+	}
+
+	copyUrlBtn?.addEventListener("click", async () => {
+		await copyText(captureUrlInput.value);
+		statusEl.textContent = "Capture URL copied to clipboard.";
+	});
+
+	togglePollBtn?.addEventListener("click", () => {
+		const paused = sharedState.togglePaused();
+		statusEl.textContent = paused ? "Polling paused." : "Polling resumed.";
+	});
+
+	refreshBtn?.addEventListener("click", () => sharedState.fetchRequests({ showLoading: true }));
+
+	downloadCsvBtn?.addEventListener("click", () => {
+		const csv = toCsv(currentGroups);
+		const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+		const url = URL.createObjectURL(blob);
+		const a = document.createElement("a");
+		a.href = url;
+		a.download = `mentions-${sharedState.bucketId}.csv`;
+		document.body.appendChild(a);
+		a.click();
+		document.body.removeChild(a);
+		URL.revokeObjectURL(url);
+		statusEl.textContent = `Downloaded CSV (${currentGroups.length} user group(s)).`;
+	});
+
+	for (const el of [searchInput, filterTypeSelect, filterPlatformSelect, sortSelect, includeTestCheckbox]) {
+		el?.addEventListener("input", render);
+		el?.addEventListener("change", render);
+	}
+
+	saveMapBtn?.addEventListener("click", () => {
+		const next = { ...DEFAULT_FIELD_MAP };
+		for (const input of fieldMapInputs) {
+			const key = input.dataset.mapKey;
+			const val = input.value.trim();
+			if (val) next[key] = val;
+		}
+		fieldMap = next;
+		saveBucketFieldMap(activeBucketId, fieldMap);
+		render();
+		statusEl.textContent = "Field map applied and saved for this bucket.";
+	});
+
+	resetMapBtn?.addEventListener("click", () => {
+		fieldMap = { ...DEFAULT_FIELD_MAP };
+		saveBucketFieldMap(activeBucketId, fieldMap);
+		renderFieldMapInputs();
+		render();
+		statusEl.textContent = "Field map reset to defaults.";
+	});
+
+	renderFieldMapInputs();
+	sharedState.subscribe(render);
+	render();
 }
