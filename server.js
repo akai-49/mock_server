@@ -3,6 +3,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { dispatchApiRoute } from "./routes.js";
+import { dispatchWebhookRoute, MAX_BODY_BYTES as WEBHOOK_MAX_BODY_BYTES } from "./webhook.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -99,19 +100,70 @@ function serveStatic(reqPath, res) {
 }
 
 /**
- * Handle HTTP requests for static assets and CAPI / form-submission endpoints.
+ * Read raw request body bytes from a Node HTTP request while enforcing `maxBodyBytes`.
+ * Checks `Content-Length` first and stops reading at `maxBodyBytes + 1` without buffering the rest.
+ *
+ * @param {http.IncomingMessage} req Incoming request.
+ * @param {number} [maxBodyBytes] Maximum allowed body size in bytes.
+ * @returns {Promise<{ rawBody: Buffer, oversized: boolean, bodyBytes: number }>} Body read result.
+ */
+export async function readRawRequestBytes(req, maxBodyBytes = WEBHOOK_MAX_BODY_BYTES) {
+	const contentLength = Number(req.headers?.["content-length"]);
+	if (Number.isFinite(contentLength) && contentLength > maxBodyBytes) {
+		return { rawBody: Buffer.alloc(0), oversized: true, bodyBytes: contentLength };
+	}
+
+	const chunks = [];
+	let totalBytes = 0;
+	for await (const chunk of req) {
+		const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+		totalBytes += buf.byteLength;
+		if (totalBytes > maxBodyBytes) {
+			return { rawBody: Buffer.alloc(0), oversized: true, bodyBytes: totalBytes };
+		}
+		chunks.push(buf);
+	}
+	return { rawBody: Buffer.concat(chunks), oversized: false, bodyBytes: totalBytes };
+}
+
+/**
+ * Handle HTTP requests for static assets, `/hook/*` capture, and `/api/*` endpoints.
  *
  * @param {http.IncomingMessage} req Incoming request.
  * @param {http.ServerResponse} res Response stream.
  */
 export async function handleRequest(req, res) {
 	const url = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+	const query = Object.fromEntries(url.searchParams.entries());
+
+	if (url.pathname.startsWith("/hook/")) {
+		const { rawBody, oversized, bodyBytes } = await readRawRequestBytes(req);
+		const hookResult = await dispatchWebhookRoute({
+			method: req.method,
+			pathname: url.pathname,
+			query,
+			headers: req.headers,
+			rawBody,
+			oversized,
+			oversizedBytes: oversized ? bodyBytes : undefined,
+			canDropSocket: true,
+		});
+		if (hookResult?.dropConnection) {
+			req.socket?.destroy();
+			res.socket?.destroy();
+			return;
+		}
+		res.writeHead(hookResult.status, hookResult.headers);
+		res.end(hookResult.rawBody);
+		return;
+	}
 
 	if (url.pathname.startsWith("/api/")) {
 		const { clientIp, userAgent } = extractClientContext(req);
 		const result = await dispatchApiRoute({
 			method: req.method,
 			pathname: url.pathname,
+			query,
 			readBody: () => readJsonBody(req),
 			clientIp,
 			userAgent,

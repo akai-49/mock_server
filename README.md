@@ -59,3 +59,55 @@ npm run cf:deploy    # Deploy to *.workers.dev (or custom domain)
 cd /Users/abhishek/Frappe/meta-capi-test-site
 npm test
 ```
+
+## Webhook Lab
+
+Three additional tabs — **Webhook Receiver**, **Inbound Sender**, and **Mentions** — turn this app into a shared hosted webhook test bench for MSuite outbound and inbound flows.
+
+### Vercel + Upstash Redis Setup
+
+Vercel serverless instances do not share process memory across invocations, so hosted deployments require Upstash Redis:
+
+1. In your Vercel project, open **Integrations / Marketplace** and add **Upstash Redis**.
+2. Ensure these environment variables are linked to your Vercel project:
+   - `UPSTASH_REDIS_REST_URL`
+   - `UPSTASH_REDIS_REST_TOKEN`
+3. Optional environment variables (with defaults):
+   - `MAX_REQUESTS_PER_BUCKET` (default `200`)
+   - `BUCKET_TTL_SECONDS` (default `86400` = 24 hours)
+   - `WEBHOOK_MAX_BODY_BYTES` (default `262144` = 256 KB)
+   - `MAX_DELAY_SECONDS` (default `10`)
+   - `SENDER_ALLOWED_HOSTS` (optional comma-separated hostname allow-list for `POST /api/webhook/send`)
+
+When `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are not set (such as local `npm start` and `npm test`), `store.js` automatically falls back to an in-memory `Map`.
+
+### Outbound Tests (Webhook Receiver tab)
+
+1. Open the **Webhook Receiver** tab. A private bucket ID is generated and saved in `localStorage` (click **New bucket** anytime for a fresh one).
+2. Copy your **Public Capture URL** (`https://<host>/hook/<bucket>`, any sub-path and HTTP method accepted).
+3. Point your MSuite **Send Webhook** step at that URL.
+4. Optionally configure **Reply Status**, **Delay**, `fail_next` (returns `503` N times), `drop_next` (drops socket in Node, returns `504` on Workers), **Reply Body**, and **Signing Secret** (`X-MSuite-Signature` = hex HMAC-SHA256 of `${X-MSuite-Timestamp}.${rawBody}`).
+5. Inspect incoming requests in real time, verify HMAC signatures, and check the **Idempotency Keys** panel for `DUPLICATE` deliveries.
+
+### Inbound Tests (Inbound Sender tab)
+
+1. Open the **Inbound Sender** tab.
+2. Enter your public MSuite **Inbound URL**, choose **MSuite Signature (HMAC-SHA256)** or **Bearer Token**, supply the secret, and edit the JSON payload.
+3. Choose **Repeat Count (N)** and whether to reuse the **SAME** `X-MSuite-Idempotency-Key` or generate a **new** one each time, then click **Send Webhook** (proxied via `POST /api/webhook/send`, which blocks loopback/private/local hosts).
+4. For local targets (such as `lemnia.localhost`), click **Copy curl** — the signature is computed locally in the browser with WebCrypto and the secret is never sent to this server.
+
+### Mentions Tab (Who Tagged Us)
+
+1. Open the **Mentions** tab. It shares the active bucket and polling state with **Webhook Receiver** (respecting **Pause** / **Resume**).
+2. **What it shows**: Extracts MSuite Social Mention snapshots (direct or wrapped in `doc`, `data`, `record`, `payload`, or `message.doc`), deduplicates by `dedupe_key`, and groups mentions by user (`username`, falling back to `sender_id` or `(unknown)`) with summary cards (total mentions, unique users, top tagger, by type), filters (interaction type, platform, search), sort options, and expandable rows showing each mention's text, type, timestamp, and safe `http:`/`https:` link.
+3. **Field map**: Expand **Field names (dotted path mapping)** to customize the dotted JSON paths for non-standard payload shapes; saved per bucket in `localStorage`.
+4. **CSV export**: Click **Download CSV** to export the grouped mentions with RFC-4180 quoting and spreadsheet formula-injection neutralization (`'`).
+5. **Test-request toggle**: Requests with `X-MSuite-Test: true` are excluded by default; check **Include test requests** to include them.
+6. **Limits**: `GET /api/webhook/requests` returns at most `MAX_REQUESTS_PER_BUCKET` (default `200`) requests per bucket; older requests are dropped and the tab displays the active limit.
+
+### Limits & Security
+
+- **Limits**: 200 requests per bucket (`LTRIM`), 24-hour TTL (`EXPIRE 86400`), 256 KB max raw body. `Content-Length` is checked first and streaming readers (Node, Cloudflare Workers, Vercel) stop at `maxBodyBytes + 1` without buffering the rest, returning `413` and storing an oversized marker.
+- **SSRF Guard (`POST /api/webhook/send`)**: Rejects non-HTTP(S) URLs, private/loopback/local hostnames, and sends with `redirect: "manual"` (3xx responses are returned as-is and never followed). On Node.js, hostnames are also resolved via `dns.lookup(host, { all: true })` and rejected if any returned IPv4/IPv6 (including IPv4-mapped IPv6) address is loopback, private, link-local, CGNAT, unspecified, or metadata. On Cloudflare Workers where `node:dns` is unavailable, only the hostname check applies.
+- **Secret Handling**: Bucket signing secrets are kept in memory only on the client (never persisted in `localStorage`; any legacy `wh_lab_secret_*` keys are cleared on load). The UI displays a "secret is set" hint from the server's `hasSecret` flag and only sends `secret` when edited.
+- **Security**: Bucket IDs are unguessable random strings (`^[A-Za-z0-9_-]{8,64}$`), but anyone with the bucket URL or ID can read or send to it. **Do not send real customer data or production secrets.**

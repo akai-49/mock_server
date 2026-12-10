@@ -123,6 +123,18 @@
 						<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="7" height="6" rx="1.5"></rect><rect x="15" y="3" width="7" height="6" rx="1.5"></rect><rect x="8.5" y="15" width="7" height="6" rx="1.5"></rect><path d="M5.5 9v3h13V9"></path><path d="M12 12v3"></path></svg>
 						<span>Architecture &amp; Pipeline</span>
 					</button>
+					<button class="nav-tab" data-tab="webhook-receiver-tab" role="tab" aria-selected="false" type="button">
+						<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"></path></svg>
+						<span>Webhook Receiver</span>
+					</button>
+					<button class="nav-tab" data-tab="inbound-sender-tab" role="tab" aria-selected="false" type="button">
+						<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+						<span>Inbound Sender</span>
+					</button>
+					<button class="nav-tab" data-tab="mentions-tab" role="tab" aria-selected="false" type="button">
+						<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path></svg>
+						<span>Mentions</span>
+					</button>
 				</nav>
 
 				<!-- TAB 1: 18 Standard Events & Custom Event Editor -->
@@ -636,6 +648,358 @@
 								</div>
 							</div>
 						</div>
+					</div>
+				</section>
+
+				<!-- TAB 5: Webhook Receiver -->
+				<section id="webhook-receiver-tab" class="tab-panel" hidden>
+					<div class="card">
+						<div class="card-header">
+							<div>
+								<div class="title-with-badge">
+									<h2>Webhook Receiver Bucket</h2>
+									<span class="badge badge-accent">Outbound MSuite Tests</span>
+								</div>
+								<p class="card-subtitle">
+									Point MSuite's Send Webhook step at your private bucket URL. Accepts any HTTP method and content type; keeps raw bytes for HMAC-SHA256 verification.
+								</p>
+							</div>
+							<div class="card-header-actions">
+								<button id="wh-new-bucket" class="btn btn-outline btn-sm" type="button">New bucket</button>
+							</div>
+						</div>
+
+						<div class="wh-bucket-bar">
+							<div class="form-field wh-bucket-url-field">
+								<label for="wh-capture-url">Public Capture URL (Bucket: <code id="wh-bucket-id-label">...</code>)</label>
+								<div class="wh-copy-row">
+									<input id="wh-capture-url" type="text" readonly aria-label="Public capture URL" />
+									<button id="wh-copy-url" class="btn btn-primary btn-sm" type="button">Copy URL</button>
+								</div>
+							</div>
+						</div>
+						<div id="wh-url-feedback" class="feedback-banner" role="status" aria-live="polite"></div>
+					</div>
+
+					<div class="card">
+						<div class="card-header">
+							<div>
+								<h2>Bucket Response &amp; Verification Config</h2>
+								<p class="card-subtitle">Applies to subsequent requests arriving at this bucket.</p>
+							</div>
+							<button id="wh-save-config" class="btn btn-primary btn-sm" type="button">Save Config</button>
+						</div>
+
+						<div class="form-row form-row-4">
+							<div class="form-field">
+								<label for="wh-cfg-status">Reply Status</label>
+								<input id="wh-cfg-status" type="number" min="100" max="599" value="200" />
+							</div>
+							<div class="form-field">
+								<label for="wh-cfg-delay">Delay (sec, max 10)</label>
+								<input id="wh-cfg-delay" type="number" min="0" max="10" step="0.5" value="0" />
+							</div>
+							<div class="form-field">
+								<label for="wh-cfg-fail-next">fail_next (503 count)</label>
+								<input id="wh-cfg-fail-next" type="number" min="0" value="0" />
+							</div>
+							<div class="form-field">
+								<label for="wh-cfg-drop-next">drop_next (drop count)</label>
+								<input id="wh-cfg-drop-next" type="number" min="0" value="0" />
+							</div>
+						</div>
+
+						<div class="form-row form-row-2 wh-mt-sm">
+							<div class="form-field">
+								<label for="wh-cfg-secret">Signing Secret <small class="text-muted">(for X-MSuite-Signature)</small></label>
+								<input id="wh-cfg-secret" type="password" placeholder="Optional HMAC-SHA256 secret" autocomplete="off" />
+								<small id="wh-cfg-secret-hint" class="text-muted"></small>
+							</div>
+							<div class="form-field">
+								<label for="wh-cfg-body">Reply Body</label>
+								<textarea id="wh-cfg-body" rows="2" spellcheck="false">{"ok":true}</textarea>
+							</div>
+						</div>
+						<div id="wh-config-feedback" class="feedback-banner" role="status" aria-live="polite"></div>
+					</div>
+
+					<div class="card">
+						<div class="card-header">
+							<div>
+								<div class="title-with-badge">
+									<h2>Captured Requests</h2>
+									<span id="wh-req-count" class="badge badge-counter">0</span>
+								</div>
+								<p class="card-subtitle">Newest first. Polls every 3s while active.</p>
+							</div>
+							<div class="card-header-actions">
+								<button id="wh-toggle-poll" class="btn btn-outline btn-sm" type="button">Pause</button>
+								<button id="wh-refresh-reqs" class="btn btn-outline btn-sm" type="button">Refresh</button>
+								<button id="wh-clear-reqs" class="btn btn-ghost btn-sm" type="button">Clear</button>
+							</div>
+						</div>
+
+						<div id="wh-reqs-status" class="feedback-banner" role="status" aria-live="polite"></div>
+
+						<div id="wh-duplicates-box" class="wh-duplicates-box" hidden>
+							<h3>Idempotency Keys (Duplicate Check)</h3>
+							<div id="wh-duplicates-list" class="wh-duplicates-list"></div>
+						</div>
+
+						<div class="wh-split">
+							<div id="wh-req-list" class="wh-req-list" role="listbox" aria-label="Captured webhook requests">
+								<div class="empty-state">
+									<p>No webhook requests captured yet.</p>
+									<small>Send a request to the capture URL above to inspect headers, body, and HMAC verdict.</small>
+								</div>
+							</div>
+							<div id="wh-req-detail" class="wh-req-detail" aria-live="polite">
+								<div class="empty-state">
+									<p>Select a request</p>
+									<small>Click or press Enter on any captured request to view its verdict, headers, and body.</small>
+								</div>
+							</div>
+						</div>
+					</div>
+				</section>
+
+				<!-- TAB 6: Inbound Sender -->
+				<section id="inbound-sender-tab" class="tab-panel" hidden>
+					<div class="card">
+						<div class="card-header">
+							<div>
+								<div class="title-with-badge">
+									<h2>Inbound Webhook Sender</h2>
+									<span class="badge badge-accent">Inbound MSuite Tests</span>
+								</div>
+								<p class="card-subtitle">
+									Send signed or Bearer-authenticated webhooks to a public MSuite endpoint via <code>POST /api/webhook/send</code>, or copy a locally-signed <code>curl</code> command.
+								</p>
+							</div>
+						</div>
+
+						<div class="form-row form-row-2">
+							<div class="form-field">
+								<label for="inb-url">Inbound URL</label>
+								<input id="inb-url" type="url" placeholder="https://your-msuite.example.com/api/webhooks/inbound" />
+							</div>
+							<div class="form-field">
+								<label for="inb-auth-mode">Auth Mode</label>
+								<select id="inb-auth-mode">
+									<option value="signature">MSuite Signature (HMAC-SHA256)</option>
+									<option value="bearer">Bearer Token</option>
+								</select>
+							</div>
+						</div>
+
+						<div class="form-row form-row-3 wh-mt-sm">
+							<div class="form-field">
+								<label for="inb-secret">Secret / Token</label>
+								<input id="inb-secret" type="password" placeholder="Signing secret or Bearer token" autocomplete="off" />
+							</div>
+							<div class="form-field">
+								<label for="inb-delivery-id">Delivery ID <small class="text-muted">(X-MSuite-Idempotency-Key)</small></label>
+								<div class="wh-copy-row">
+									<input id="inb-delivery-id" type="text" placeholder="Optional idempotency key" />
+									<button id="inb-gen-id" class="btn btn-outline btn-sm" type="button">UUID</button>
+								</div>
+							</div>
+							<div class="form-field">
+								<label for="inb-repeat-count">Repeat Count (N)</label>
+								<input id="inb-repeat-count" type="number" min="1" max="20" value="1" />
+							</div>
+						</div>
+
+						<div class="form-row form-row-2 wh-mt-sm">
+							<div class="form-field">
+								<label for="inb-id-mode">Repeat Delivery ID Mode</label>
+								<select id="inb-id-mode">
+									<option value="same">Repeat N times with the SAME delivery id</option>
+									<option value="new">New delivery id each time</option>
+								</select>
+							</div>
+						</div>
+
+						<div class="form-field wh-mt-sm">
+							<label for="inb-payload">JSON Payload</label>
+							<textarea id="inb-payload" class="wh-json-textarea" rows="6" spellcheck="false">{
+  "event": "lead.created",
+  "lead_id": "LEAD-1001",
+  "email": "test@example.com"
+}</textarea>
+						</div>
+
+						<div class="script-footer">
+							<div class="footer-buttons">
+								<button id="inb-send-btn" class="btn btn-primary" type="button">Send Webhook</button>
+								<button id="inb-copy-curl" class="btn btn-outline" type="button">Copy curl</button>
+							</div>
+							<div id="inb-feedback" class="feedback-banner" role="status" aria-live="polite"></div>
+						</div>
+					</div>
+
+					<div class="card">
+						<div class="card-header">
+							<div>
+								<h3>Ready-to-Copy curl Command</h3>
+								<p class="card-subtitle">Signature computed locally in your browser using WebCrypto.</p>
+							</div>
+						</div>
+						<pre id="inb-curl-preview" class="wh-pre"></pre>
+					</div>
+
+					<div class="card">
+						<div class="card-header">
+							<div>
+								<div class="title-with-badge">
+									<h3>Responses</h3>
+									<span id="inb-resp-count" class="badge badge-counter">0</span>
+								</div>
+							</div>
+							<button id="inb-clear-resp" class="btn btn-ghost btn-sm" type="button">Clear</button>
+						</div>
+						<div id="inb-responses" class="wh-responses-list">
+							<div class="empty-state">
+								<p>No requests sent yet.</p>
+								<small>Configure the target URL and click Send Webhook.</small>
+							</div>
+						</div>
+					</div>
+				</section>
+
+				<!-- TAB 7: Mentions (Who Tagged Us) -->
+				<section id="mentions-tab" class="tab-panel" hidden>
+					<div class="card">
+						<div class="card-header">
+							<div>
+								<div class="title-with-badge">
+									<h2>Social Mentions</h2>
+									<span class="badge badge-accent">Who Tagged Us</span>
+								</div>
+								<p class="card-subtitle">
+									Aggregates MSuite Social Mention webhooks for the active bucket (<code id="mnt-bucket-id-label">...</code>).
+									<span id="mnt-limit-note"></span>
+								</p>
+							</div>
+							<div class="card-header-actions">
+								<button id="mnt-toggle-poll" class="btn btn-outline btn-sm" type="button">Pause</button>
+								<button id="mnt-refresh" class="btn btn-outline btn-sm" type="button">Refresh</button>
+								<button id="mnt-download-csv" class="btn btn-primary btn-sm" type="button">Download CSV</button>
+							</div>
+						</div>
+
+						<div class="wh-bucket-bar">
+							<div class="form-field wh-bucket-url-field">
+								<label for="mnt-capture-url">Active Capture URL (shared with Webhook Receiver)</label>
+								<div class="wh-copy-row">
+									<input id="mnt-capture-url" type="text" readonly aria-label="Active capture URL" />
+									<button id="mnt-copy-url" class="btn btn-outline btn-sm" type="button">Copy URL</button>
+								</div>
+							</div>
+						</div>
+
+						<div id="mnt-status" class="feedback-banner" role="status" aria-live="polite"></div>
+
+						<div class="mnt-summary-grid" aria-label="Mentions summary">
+							<div class="mnt-summary-tile">
+								<span class="mnt-summary-label">Total Mentions</span>
+								<strong id="mnt-stat-total" class="mnt-summary-value">0</strong>
+							</div>
+							<div class="mnt-summary-tile">
+								<span class="mnt-summary-label">Unique Users</span>
+								<strong id="mnt-stat-users" class="mnt-summary-value">0</strong>
+							</div>
+							<div class="mnt-summary-tile">
+								<span class="mnt-summary-label">Top Tagger</span>
+								<strong id="mnt-stat-top" class="mnt-summary-value">&mdash;</strong>
+							</div>
+							<div class="mnt-summary-tile">
+								<span class="mnt-summary-label">By Type</span>
+								<strong id="mnt-stat-types" class="mnt-summary-value mnt-summary-types">&mdash;</strong>
+							</div>
+						</div>
+
+						<div class="mnt-controls-grid wh-mt-sm">
+							<div class="form-field">
+								<label for="mnt-search">Search user or text</label>
+								<input id="mnt-search" type="search" placeholder="Filter by @username, ID, or text..." />
+							</div>
+							<div class="form-field">
+								<label for="mnt-filter-type">Interaction Type</label>
+								<select id="mnt-filter-type">
+									<option value="">All types</option>
+								</select>
+							</div>
+							<div class="form-field">
+								<label for="mnt-filter-platform">Platform</label>
+								<select id="mnt-filter-platform">
+									<option value="">All platforms</option>
+								</select>
+							</div>
+							<div class="form-field">
+								<label for="mnt-sort">Sort by</label>
+								<select id="mnt-sort">
+									<option value="count">Most mentions</option>
+									<option value="latest">Latest</option>
+									<option value="name">Name</option>
+								</select>
+							</div>
+						</div>
+
+						<div class="mnt-options-row wh-mt-sm">
+							<label class="mnt-checkbox-label">
+								<input id="mnt-include-test" type="checkbox" />
+								<span>Include test requests (<code>X-MSuite-Test: true</code>)</span>
+							</label>
+						</div>
+
+						<details id="mnt-field-map-details" class="mnt-field-map-details wh-mt-sm">
+							<summary>Field names (dotted path mapping)</summary>
+							<div class="mnt-field-map-grid">
+								<div class="form-field">
+									<label for="mnt-map-username">username</label>
+									<input id="mnt-map-username" type="text" data-map-key="username" />
+								</div>
+								<div class="form-field">
+									<label for="mnt-map-senderId">senderId</label>
+									<input id="mnt-map-senderId" type="text" data-map-key="senderId" />
+								</div>
+								<div class="form-field">
+									<label for="mnt-map-type">type</label>
+									<input id="mnt-map-type" type="text" data-map-key="type" />
+								</div>
+								<div class="form-field">
+									<label for="mnt-map-platform">platform</label>
+									<input id="mnt-map-platform" type="text" data-map-key="platform" />
+								</div>
+								<div class="form-field">
+									<label for="mnt-map-account">account</label>
+									<input id="mnt-map-account" type="text" data-map-key="account" />
+								</div>
+								<div class="form-field">
+									<label for="mnt-map-text">text</label>
+									<input id="mnt-map-text" type="text" data-map-key="text" />
+								</div>
+								<div class="form-field">
+									<label for="mnt-map-link">link</label>
+									<input id="mnt-map-link" type="text" data-map-key="link" />
+								</div>
+								<div class="form-field">
+									<label for="mnt-map-at">at</label>
+									<input id="mnt-map-at" type="text" data-map-key="at" />
+								</div>
+								<div class="form-field">
+									<label for="mnt-map-dedupeKey">dedupeKey</label>
+									<input id="mnt-map-dedupeKey" type="text" data-map-key="dedupeKey" />
+								</div>
+							</div>
+							<div class="mnt-field-map-actions">
+								<button id="mnt-map-save" class="btn btn-primary btn-sm" type="button">Apply Field Map</button>
+								<button id="mnt-map-reset" class="btn btn-ghost btn-sm" type="button">Reset Defaults</button>
+							</div>
+						</details>
+
+						<div id="mnt-table-wrap" class="mnt-table-wrap wh-mt-sm"></div>
 					</div>
 				</section>
 			</div>
