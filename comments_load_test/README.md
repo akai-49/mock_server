@@ -59,3 +59,5 @@ cd /Users/abhishek/Frappe/lemnia_client/frappe-bench/sites
 ```
 
 `measure.py` fails loudly if any timed call returns an empty result or if `receive_meta_feed` does not create a `Channel Message` row.
+
+For each timed run, `measure.py` snapshots MariaDB `SHOW SESSION STATUS` (`Handler_read*`, `Handler_tmp_write`, and `Handler_write`) on the `frappe.db` connection immediately before and after the call. The Endpoint Timings table reports the median **Rows read** (`Handler_read_first + Handler_read_key + Handler_read_next + Handler_read_prev + Handler_read_rnd + Handler_read_rnd_next`) alongside latency, with the per-handler breakdown in a collapsible section below the table.

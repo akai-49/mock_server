@@ -28,6 +28,15 @@ DEFAULT_OUT = "/Users/abhishek/Frappe/docs/comments-load-test.md"
 AGENT_EMAIL = "lt_agent@loadtest.invalid"
 SEARCH_NEEDLE = "loadtest_needle"
 
+HANDLER_READ_KEYS = (
+	"Handler_read_first",
+	"Handler_read_key",
+	"Handler_read_next",
+	"Handler_read_prev",
+	"Handler_read_rnd",
+	"Handler_read_rnd_next",
+)
+
 
 def _noop(*_args, **_kwargs):
 	return None
@@ -69,9 +78,35 @@ class BenchmarkResult:
 	runs_ms: list[float]
 	median_ms: float
 	p95_ms: float
+	runs_rows_read: list[int]
+	median_rows_read: float
+	median_handler_deltas: dict[str, float]
 	result_count: int
 	captured_queries: list[CapturedQuery]
 	explains: list[tuple[CapturedQuery, list[dict] | str]]
+
+
+def diff_handler_status(before: dict[str, int], after: dict[str, int]) -> dict[str, int]:
+	"""Return non-negative per-handler deltas between two SHOW SESSION STATUS snapshots."""
+	keys = sorted(set(before) | set(after))
+	return {k: max(0, int(after.get(k, 0)) - int(before.get(k, 0))) for k in keys}
+
+
+def sum_rows_read(delta: dict[str, int]) -> int:
+	"""Sum the six MariaDB Handler_read_* counters representing total rows read."""
+	return sum(int(delta.get(k, 0)) for k in HANDLER_READ_KEYS)
+
+
+def _read_handler_status(frappe_mod) -> dict[str, int]:
+	"""Read Handler_read* and write counters from the current frappe.db session."""
+	rows = frappe_mod.db.sql(
+		"""
+		SHOW SESSION STATUS
+		WHERE Variable_name LIKE 'Handler_read%'
+		   OR Variable_name IN ('Handler_tmp_write', 'Handler_write')
+		"""
+	)
+	return {str(name): int(val) for name, val in rows}
 
 
 def _percentile(sorted_vals: list[float], pct: float) -> float:
@@ -162,6 +197,8 @@ def _measure_case(
 ) -> BenchmarkResult:
 	"""Run fn() `runs` times as `user`, then once more with SQL capture + EXPLAIN."""
 	timings: list[float] = []
+	rows_read_runs: list[int] = []
+	handler_deltas: list[dict[str, int]] = []
 	last_count = 0
 	prev_user = frappe_mod.session.user
 	try:
@@ -169,10 +206,15 @@ def _measure_case(
 		for _ in range(runs):
 			if hasattr(frappe_mod.local, "_inbox_vis_cache"):
 				frappe_mod.local._inbox_vis_cache = {}
+			before_status = _read_handler_status(frappe_mod)
 			t0 = time.perf_counter()
 			res = fn()
 			elapsed_ms = (time.perf_counter() - t0) * 1000.0
+			after_status = _read_handler_status(frappe_mod)
 			last_count = _ensure_non_empty(label, user, res)
+			delta = diff_handler_status(before_status, after_status)
+			handler_deltas.append(delta)
+			rows_read_runs.append(sum_rows_read(delta))
 			timings.append(elapsed_ms)
 
 		if hasattr(frappe_mod.local, "_inbox_vis_cache"):
@@ -184,12 +226,20 @@ def _measure_case(
 		frappe_mod.set_user(prev_user)
 
 	sorted_t = sorted(timings)
+	all_handler_keys = sorted({k for d in handler_deltas for k in d})
+	median_handlers = {
+		k: float(statistics.median(d.get(k, 0) for d in handler_deltas))
+		for k in all_handler_keys
+	}
 	return BenchmarkResult(
 		label=label,
 		user=user,
 		runs_ms=timings,
 		median_ms=statistics.median(sorted_t),
 		p95_ms=_percentile(sorted_t, 0.95),
+		runs_rows_read=rows_read_runs,
+		median_rows_read=float(statistics.median(rows_read_runs)),
+		median_handler_deltas=median_handlers,
 		result_count=last_count,
 		captured_queries=captured,
 		explains=explains,
@@ -336,14 +386,32 @@ def _format_report(site: str, runs: int, stats: dict, results: list[BenchmarkRes
 			"",
 			"## Endpoint Timings",
 			"",
-			"| Case | User | Median (ms) | p95 (ms) | Rows | SQL Queries |",
-			"|---|---|---:|---:|---:|---:|",
+			"| Case | User | Median (ms) | p95 (ms) | Rows read | Rows | SQL Queries |",
+			"|---|---|---:|---:|---:|---:|---:|",
 		]
 	)
 	for r in results:
 		lines.append(
-			f"| {r.label} | `{r.user}` | {r.median_ms:.2f} | {r.p95_ms:.2f} | {r.result_count} | {len(r.captured_queries)} |"
+			f"| {r.label} | `{r.user}` | {r.median_ms:.2f} | {r.p95_ms:.2f} | {int(round(r.median_rows_read)):,} | {r.result_count} | {len(r.captured_queries)} |"
 		)
+
+	extra_keys = sorted({k for r in results for k in r.median_handler_deltas} - set(HANDLER_READ_KEYS))
+	handler_cols = list(HANDLER_READ_KEYS) + extra_keys
+	if results and handler_cols:
+		lines.extend(
+			[
+				"",
+				"<details>",
+				"<summary>Per-handler median counters (MariaDB SESSION STATUS deltas)</summary>",
+				"",
+				"| Case | User | " + " | ".join(handler_cols) + " |",
+				"|---|---|" + "|".join(["---:"] * len(handler_cols)) + "|",
+			]
+		)
+		for r in results:
+			vals = [f"{int(round(r.median_handler_deltas.get(k, 0))):,}" for k in handler_cols]
+			lines.append(f"| {r.label} | `{r.user}` | " + " | ".join(vals) + " |")
+		lines.extend(["", "</details>"])
 
 	lines.extend(["", "## Slow Query SQL & EXPLAIN", ""])
 	for r in results:
