@@ -472,44 +472,27 @@ def run_measurements(args: argparse.Namespace) -> None:
 		small_deep = max(1, small_cnt - min(10, max(1, small_cnt // 2)))
 		big_deep = min(50000, max(1, big_cnt - min(50, max(1, big_cnt // 2))))
 
-		# 1. get_comments_dashboard
+		# 1. get_comments_dashboard: with metrics (old screen, API default) and without (current screen)
+		dashboard_cases = (
+			("default", {}),
+			("status=Pending", {"status": "Pending"}),
+			("search", {"search": SEARCH_NEEDLE}),
+			(f"deep start={deep_dash}", {"start": deep_dash}),
+		)
 		for user in ("Administrator", AGENT_EMAIL):
-			results.append(
-				_measure_case(
-					frappe,
-					"1a. get_comments_dashboard (default)",
-					user,
-					lambda: engage_api.get_comments_dashboard(),
-					args.runs,
-				)
-			)
-			results.append(
-				_measure_case(
-					frappe,
-					"1b. get_comments_dashboard (status=Pending)",
-					user,
-					lambda: engage_api.get_comments_dashboard(status="Pending"),
-					args.runs,
-				)
-			)
-			results.append(
-				_measure_case(
-					frappe,
-					"1c. get_comments_dashboard (search)",
-					user,
-					lambda: engage_api.get_comments_dashboard(search=SEARCH_NEEDLE),
-					args.runs,
-				)
-			)
-			results.append(
-				_measure_case(
-					frappe,
-					f"1d. get_comments_dashboard (deep start={deep_dash})",
-					user,
-					lambda: engage_api.get_comments_dashboard(start=deep_dash),
-					args.runs,
-				)
-			)
+			for number, (include_metrics, suffix) in enumerate(((1, ""), (0, ", no metrics"))):
+				for letter, (label, kwargs) in zip("abcd", dashboard_cases):
+					results.append(
+						_measure_case(
+							frappe,
+							f"1{letter}{'' if number == 0 else '2'}. get_comments_dashboard ({label}{suffix})",
+							user,
+							lambda kwargs=kwargs, include_metrics=include_metrics: engage_api.get_comments_dashboard(
+								include_metrics=include_metrics, **kwargs
+							),
+							args.runs,
+						)
+					)
 
 		# 2. list_posts_with_comments first page
 		for user in ("Administrator", AGENT_EMAIL):
