@@ -121,6 +121,11 @@ def _ensure_non_empty(label: str, user: str, res) -> int:
 	if res is None:
 		raise RuntimeError(f"Measurement failed: {label} ({user}) returned None")
 	if isinstance(res, dict):
+		if "posts" in res:
+			cnt = len(res["posts"])
+			if cnt == 0:
+				raise RuntimeError(f"Measurement failed: {label} ({user}) returned 0 posts")
+			return cnt
 		if "comments" in res:
 			cnt = len(res["comments"])
 			if cnt == 0:
@@ -309,6 +314,25 @@ def _discover_targets(frappe_mod) -> dict:
 	)
 	acc_id = frappe_mod.db.get_value("Social Account", sa_row["social_account"], "account_id")
 
+	big_deep_offset = min(50000, max(1, int(big_post["cnt"]) // 2))
+	big_deep_row = frappe_mod.db.sql(
+		"""
+		SELECT platform_timestamp, name
+		FROM `tabChannel Message`
+		WHERE inbox = %s
+		  AND parent_post_id = %s
+		  AND (reply_to_platform_id IS NULL OR reply_to_platform_id = '')
+		  AND (status IS NULL OR status != 'failed')
+		  AND direction IN ('Inbound', 'Outbound')
+		ORDER BY platform_timestamp DESC, name DESC
+		LIMIT 1 OFFSET %s
+		""",
+		(visible_inbox, big_post["parent_post_id"], big_deep_offset),
+		as_dict=True,
+	)
+	if not big_deep_row:
+		raise RuntimeError("Could not find deep cursor row on big post.")
+
 	return {
 		"visible_inbox": visible_inbox,
 		"big_post_id": big_post["parent_post_id"],
@@ -318,6 +342,9 @@ def _discover_targets(frappe_mod) -> dict:
 		"reply_conv": reply_conv[0],
 		"deep_dashboard_start": min(10000, max(10, int(agent_top_level) // 2)),
 		"fb_account_id": acc_id,
+		"big_deep_offset": big_deep_offset,
+		"big_deep_before_at": str(big_deep_row[0]["platform_timestamp"]),
+		"big_deep_before_name": big_deep_row[0]["name"],
 	}
 
 
@@ -494,7 +521,7 @@ def run_measurements(args: argparse.Namespace) -> None:
 						)
 					)
 
-		# 2. list_posts_with_comments first page
+		# 2. list_posts_with_comments (legacy + Stage 2a paged)
 		for user in ("Administrator", AGENT_EMAIL):
 			results.append(
 				_measure_case(
@@ -505,8 +532,52 @@ def run_measurements(args: argparse.Namespace) -> None:
 					args.runs,
 				)
 			)
+			frappe.set_user(user)
+			if hasattr(frappe.local, "_inbox_vis_cache"):
+				frappe.local._inbox_vis_cache = {}
+			first_page = engage_api.list_posts_with_comments(paged=1, limit=30)
+			post_cursor = first_page.get("next_cursor")
+			if not post_cursor:
+				raise RuntimeError(f"Expected next_cursor for list_posts_with_comments(paged=1) as {user}")
+			frappe.set_user("Administrator")
 
-		# 3. list_comments_for_post (small + big, first + deep)
+			results.append(
+				_measure_case(
+					frappe,
+					"2b. list_posts_with_comments (paged=1, first page)",
+					user,
+					lambda: engage_api.list_posts_with_comments(paged=1, limit=30),
+					args.runs,
+				)
+			)
+			results.append(
+				_measure_case(
+					frappe,
+					"2c. list_posts_with_comments (paged=1, cursor page)",
+					user,
+					lambda c=post_cursor: engage_api.list_posts_with_comments(
+						paged=1,
+						limit=30,
+						before_at=c["before_at"],
+						before_post=c["before_post"],
+					),
+					args.runs,
+				)
+			)
+			results.append(
+				_measure_case(
+					frappe,
+					"2d. list_posts_with_comments (paged=1, tab=unread)",
+					user,
+					lambda: engage_api.list_posts_with_comments(paged=1, limit=30, tab="unread"),
+					args.runs,
+				)
+			)
+
+		# 3. list_comments_for_post (small + big, first + deep, legacy + Stage 2a paged)
+		big_deep_at = targets["big_deep_before_at"]
+		big_deep_name = targets["big_deep_before_name"]
+		big_deep_off = targets["big_deep_offset"]
 		for user in ("Administrator", AGENT_EMAIL):
 			results.append(
 				_measure_case(
@@ -544,6 +615,44 @@ def run_measurements(args: argparse.Namespace) -> None:
 					user,
 					lambda: engage_api.list_comments_for_post(
 						post_id=big_id, inbox=vis_inbox, limit=100, start=big_deep
+					),
+					args.runs,
+				)
+			)
+			results.append(
+				_measure_case(
+					frappe,
+					"3e. list_comments_for_post (paged=1, small, first page)",
+					user,
+					lambda: engage_api.list_comments_for_post(
+						post_id=small_id, inbox=vis_inbox, paged=1, limit=100
+					),
+					args.runs,
+				)
+			)
+			results.append(
+				_measure_case(
+					frappe,
+					"3f. list_comments_for_post (paged=1, big, first page)",
+					user,
+					lambda: engage_api.list_comments_for_post(
+						post_id=big_id, inbox=vis_inbox, paged=1, limit=100
+					),
+					args.runs,
+				)
+			)
+			results.append(
+				_measure_case(
+					frappe,
+					f"3g. list_comments_for_post (paged=1, big, deep cursor ~{big_deep_off})",
+					user,
+					lambda: engage_api.list_comments_for_post(
+						post_id=big_id,
+						inbox=vis_inbox,
+						paged=1,
+						limit=100,
+						before_at=big_deep_at,
+						before_name=big_deep_name,
 					),
 					args.runs,
 				)
