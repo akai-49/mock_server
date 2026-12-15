@@ -46,7 +46,7 @@ LEAD_PDF_NAME = "passport-scan.pdf"
 LEAD_PNG_NAME = "offer letter.png"
 OTHER_PDF_NAME = "other-customer-cv.pdf"
 
-VALID_COMMANDS = ("seed", "teardown")
+VALID_COMMANDS = ("seed", "teardown", "own")  # own <user>: make <user> the seeded lead's owner
 MAX_DEADLOCK_RETRIES = 10
 DEADLOCK_RETRY_DELAY_SECS = 1.0
 
@@ -91,8 +91,9 @@ def load_config():
 # Returns: command string ("seed" or "teardown").
 # Side effects: exits with status 1 and prints usage to stderr if invalid.
 def parse_command(argv):
-    if len(argv) != 2 or argv[1] not in VALID_COMMANDS:
-        print("Usage: python seed.py seed|teardown", file=sys.stderr)
+    expected_args = 3 if argv[1:2] == ["own"] else 2
+    if len(argv) != expected_args or argv[1] not in VALID_COMMANDS:
+        print("Usage: python seed.py seed|teardown|own <user>", file=sys.stderr)
         sys.exit(1)
     return argv[1]
 
@@ -271,6 +272,17 @@ def teardown(state_file, frappe_user):
     print("torn down", state["lead"])
 
 
+# Make `owner` the lead_owner of the seeded lead, so that user can open it (CRM limits non-admins to their own leads).
+# Params: state_file (str path of the seed state), owner (str user name). Returns: None.
+# Side effects: updates CRM Lead.lead_owner and commits.
+def set_owner(state_file, owner):
+    with open(state_file, "r", encoding="utf-8") as state_fh:
+        lead = json.load(state_fh)["lead"]
+    frappe.db.set_value("CRM Lead", lead, "lead_owner", owner)
+    frappe.db.commit()
+    print("owner of", lead, "is", owner)
+
+
 # Run seed() with retry on transient MariaDB QueryDeadlockError from concurrent site activity.
 # Params: state_file (str path to write created IDs), frappe_user (str Frappe username).
 # Returns: None.
@@ -302,6 +314,8 @@ def main():
     try:
         if command == "seed":
             seed_with_retry(state_file, frappe_user)
+        elif command == "own":
+            set_owner(state_file, sys.argv[2])
         else:
             teardown(state_file, frappe_user)
     finally:

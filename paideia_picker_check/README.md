@@ -55,3 +55,28 @@ node visual_check.js "$LEAD" /tmp/vc_before2
 # 4. Tear down throwaway records from the site
 "$BENCH_DIR/env/bin/python" seed.py teardown
 ```
+
+## Check as real users (`roles_check.js`)
+
+`flow_check.js` logs in as one user. `roles_check.js` goes through ten test users, one per role mix, and checks for each: the Edit and Upload buttons, the list API, attaching a chat file, and that another customer's file is refused. It found a real bug that Administrator-only checks hid.
+
+The users must exist first. Real accounts get a profile role (`MSuite Sales`, `Support`, `Marketing`, `Admin`) plus the Frappe roles of the modules switched on for that profile (for example `Sales User` for CRM and `Inbox Agent` for the inbox). msuite refuses a user with none of its product roles ("no access"), and CRM shows a non-admin only leads they own, so the check makes each user the lead's owner (`seed.py own <user>`).
+
+| User | Roles | Expected |
+|------|-------|----------|
+| `picker.admin` | MSuite Admin, Sales Manager | Edit, Upload, sees chat files |
+| `picker.paideiaadmin` | Paideia CRM Admin, Sales User, Inbox Agent | Edit, Upload, sees chat files |
+| `picker.sales`, `picker.support` | profile role + Sales User + Inbox Agent + channel roles | Edit, Upload, sees chat files |
+| `picker.inboxagent` | Sales User, Inbox Agent, MSuite Sales | Edit, Upload, sees chat files |
+| `picker.marketing` | MSuite Marketing, Sales User, channel roles (no inbox) | Edit, Upload, chat list empty |
+| `picker.manager` | Sales Manager, Email User (no inbox) | Edit, Upload, chat list empty |
+| `picker.sysmanager` | System Manager | no Edit, no Upload, API refused (not an editor role) |
+| `picker.agent`, `picker.agentcrm` | Sales Agent (+ Sales User) | sent to the Agent portal, no Application Details tab |
+
+The chat list follows the inbox rules, not the editor roles: a user without an inbox role (`Inbox Agent`, `MSuite Admin`, ...) sees an empty "Choose Existing" list and can only use **Upload New**.
+
+```bash
+export PICKER_USER_PASSWORD="<the password you set for the picker.* users>"
+node roles_check.js "$LEAD"      # after seed.py seed, same env as above plus BENCH_DIR and SITE
+```
+Create the users with your own script or the Frappe desk; set `PICKER_USER_DOMAIN` if they do not use `@example.com`.
