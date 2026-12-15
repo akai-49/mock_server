@@ -2,3 +2,5 @@ seed_state.json
 upload_new.pdf
 out/
 __pycache__/
+agent_state.json
+agent_upload.pdf

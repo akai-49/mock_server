@@ -7,6 +7,7 @@
 - **`seed.py`**: Creates a throwaway CRM Lead (`PickerCheck`), a linked `Student Application Form`, two conversations (one for the lead with 2 inbound files, one unlinked with 1 inbound file), and writes `upload_new.pdf` beside the script. `teardown` permanently removes those records.
 - **`flow_check.js`**: Runs 28 end-to-end Playwright checks against the Application Details media picker (panel rows, dialog ARIA, tabs, lead vs. My recent scope, search + empty state, attach existing file, Replace -> Upload New validation/cancel/upload, Tab focus trap, Esc + focus restore, 375px mobile width, Light theme toggle, and zero page/console errors).
 - **`visual_check.js`**: Read-only screenshot suite (never attaches or uploads, so it can run repeatedly on the same seed). Captures 17 dialog-only PNGs: 8 states × Light & Dark themes (`01_lead_scope`, `02_mine_scope`, `03_card_selected`, `04_search_empty`, `05_upload_empty`, `06_status_ready`, `07_status_failed`, `08_dropzone_dragover`) plus `narrow_light_01_lead_scope.png` at 375px width, then restores Light theme.
+- **`agent_seed.py`** and **`agent_portal_check.js`**: the Agent portal "Documents" drawer for sales agents (partners), run as real portal sign-ins. See "Agent portal documents" below.
 - **`compare.py`**: Compares two screenshot directories pixel-by-pixel in RGBA mode via Pillow (`ImageChops.difference`) and exits `0` only if the file sets match and every pair is identical.
 
 ## Requirements
@@ -80,3 +81,17 @@ export PICKER_USER_PASSWORD="<the password you set for the picker.* users>"
 node roles_check.js "$LEAD"      # after seed.py seed, same env as above plus BENCH_DIR and SITE
 ```
 Create the users with your own script or the Frappe desk; set `PICKER_USER_DOMAIN` if they do not use `@example.com`.
+
+## Agent portal documents
+
+A sales agent (a `custom_crm` partner sign-in with the `Sales Agent` role) works only in the Agent portal at `/msuite/sales/portal`. A click on a student opens a **Documents** drawer where they upload checklist documents. `agent_seed.py` makes a team, two portal agents with the password from `PICKER_USER_PASSWORD`, and three students: one with an application form and one without (agent A), and one that belongs to agent B. It also writes `agent_upload.pdf`.
+
+```bash
+# same env as above, plus PICKER_USER_PASSWORD; clear the site cache once so the portal feature hook loads
+bench --site "$SITE" clear-cache
+"$BENCH_DIR/env/bin/python" agent_seed.py seed
+node agent_portal_check.js          # 28 checks; screenshots in ./out (agent_drawer_*.png)
+"$BENCH_DIR/env/bin/python" agent_seed.py teardown
+```
+
+The check signs in as agent A and B and as a staff user, and covers: A sees only their own students; the drawer lists the 5 checklist documents; an upload becomes a private file owned by A on the application form, with a Comment on the Lead; replacing a document; the same bytes in a second slot; A cannot list or upload for B's student and gets the identical "Record not found." as for a missing record; B uploading bytes that A already stored works (no permission error) and cannot see A's student; a wrong file type is refused; Esc closes the drawer and focus returns to the row; a student without an application form shows the empty state and is refused by the API; no sideways scrolling at 375px; a staff sign-in and a Guest are refused by the agent API. `agent_seed.py show` prints what staff would see for A's student.
