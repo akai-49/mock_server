@@ -9,7 +9,8 @@ import { execFileSync } from "node:child_process";
 
 const BASE_URL = process.env.BASE_URL;
 const PASSWORD = process.env.PICKER_USER_PASSWORD;
-const STATE_FILE = process.env.STATE_FILE || "./seed_state.json";
+// Absolute, because seed.py changes directory before it opens the file.
+const STATE_FILE = path.resolve(process.env.STATE_FILE || "./seed_state.json");
 const OUT_DIR = process.env.OUT_DIR || "./out";
 const DOMAIN = process.env.PICKER_USER_DOMAIN || "example.com";
 const PANEL_TIMEOUT_MS = 30000;
@@ -20,6 +21,8 @@ const API = "/api/method/paideia_crm.api.v1.application.application.";
 // user -> what must be true. editor: sees Edit and Upload. media: chat list is not empty.
 // portal: a Sales Agent account is sent to the external Agent portal, which has no Application Details tab.
 // Chat visibility follows msuite_inbox roles (Inbox Agent, MSuite Admin...), not the editor roles.
+const NO_INBOX_ACCESS = "no_inbox_access";
+const BLOCKED_TEXT = "Your account cannot open chats";
 const USERS = [
 	{ name: "picker.admin", editor: true, media: true },
 	{ name: "picker.paideiaadmin", editor: true, media: true },
@@ -96,9 +99,13 @@ async function checkUser(browser, spec, lead, state) {
 			[API, method, verb, params]
 		);
 	const list = await call("list_application_media", "GET", { lead, scope: "lead" });
-	const count = Array.isArray(list.data) ? list.data.length : -1;
+	const items = list.data && Array.isArray(list.data.items) ? list.data.items : null;
+	const count = items ? items.length : -1;
 	if (spec.editor) {
 		ok(`${spec.name}: list API ${spec.media ? "returns the lead's chat files" : "returns an empty list (no inbox role)"}`, list.status === 200 && (spec.media ? count === 2 : count === 0), `status=${list.status} count=${count}`);
+		// A user without inbox access must be told why; one with access never sees a block reason.
+		const reason = list.data ? list.data.blocked_reason : null;
+		ok(`${spec.name}: blocked_reason is ${spec.media ? "empty" : NO_INBOX_ACCESS}`, reason === (spec.media ? "" : NO_INBOX_ACCESS), `reason=${reason}`);
 	} else {
 		ok(`${spec.name}: list API refused (no editor role)`, list.status === 403, `status=${list.status}`);
 	}
@@ -108,7 +115,33 @@ async function checkUser(browser, spec, lead, state) {
 	// Another customer's file must never be attachable, by anyone.
 	const other = await call("attach_application_media", "POST", { lead, fieldname: "document_cv", attachment: state.attachments[2], scope: "lead" });
 	ok(`${spec.name}: other customer's chat file refused in lead scope`, other.status >= 400, `status=${other.status}`);
+	if (spec.editor) await checkPickerMessage(page, spec);
 	await ctx.close();
+}
+
+// Open the picker and check what "Choose Existing" says. A user without inbox access sees the reason and a
+// "Use Upload New" button; everyone else sees chat cards. Params: page, user spec. Returns void.
+async function checkPickerMessage(page, spec) {
+	await page.reload();
+	await page.getByText("Application Details", { exact: true }).first().click({ timeout: PANEL_TIMEOUT_MS });
+	await page.locator(".paideia-app").first().waitFor({ timeout: PANEL_TIMEOUT_MS });
+	await page.locator(".paideia-doc").getByRole("button", { name: /^(Upload|Replace)$/ }).first().click();
+	const dialog = page.locator(".paideia-mp-modal");
+	await dialog.waitFor();
+	await dialog.locator(spec.media ? ".paideia-mp-card" : ".paideia-mp-empty-msg").first().waitFor({ timeout: PANEL_TIMEOUT_MS });
+	const message = await dialog.locator(".paideia-mp-empty-msg").count();
+	const button = await dialog.getByRole("button", { name: "Use Upload New" }).count();
+	const searchHidden = await dialog.locator(".paideia-mp-search-bar.paideia-mp-hidden").count();
+	if (spec.media) {
+		ok(`${spec.name}: picker shows chat files, no access message`, message === 0 && button === 0 && searchHidden === 0, `msg=${message} btn=${button}`);
+	} else {
+		const text = message ? await dialog.locator(".paideia-mp-empty-msg").first().innerText() : "";
+		ok(`${spec.name}: picker explains why chats are empty`, text.startsWith(BLOCKED_TEXT) && button === 1 && searchHidden === 1, `btn=${button} hiddenSearch=${searchHidden}`);
+		await page.screenshot({ path: path.join(OUT_DIR, `roles_${spec.name}_blocked.png`) });
+		await dialog.getByRole("button", { name: "Use Upload New" }).click();
+		ok(`${spec.name}: "Use Upload New" opens the upload tab`, await dialog.locator(`#paideia-mp-tab-upload[aria-selected="true"]`).count() === 1);
+	}
+	await page.keyboard.press("Escape");
 }
 
 // Entry point: validate env, load the seed state, check every user, print the total. Exit 0 only if all pass.

@@ -73,7 +73,7 @@ The users must exist first. Real accounts get a profile role (`MSuite Sales`, `S
 | `picker.sysmanager` | System Manager | no Edit, no Upload, API refused (not an editor role) |
 | `picker.agent`, `picker.agentcrm` | Sales Agent (+ Sales User) | sent to the Agent portal, no Application Details tab |
 
-The chat list follows the inbox rules, not the editor roles: a user without an inbox role (`Inbox Agent`, `MSuite Admin`, ...) sees an empty "Choose Existing" list and can only use **Upload New**.
+The chat list follows the inbox rules, not the editor roles: a user without an inbox role (`Inbox Agent`, `MSuite Admin`, ...) gets `blocked_reason: "no_inbox_access"` from `list_application_media`. The picker then shows "Your account cannot open chats…" with a **Use Upload New** button (search and toggle hidden), and they can only use **Upload New**. `roles_check.js` checks the API field, the message, the button and that the button opens the upload tab; users with inbox access must see chat cards and no message. A `roles_<user>_blocked.png` screenshot is saved for each blocked user.
 
 ```bash
 export PICKER_USER_PASSWORD="<the password you set for the picker.* users>"
