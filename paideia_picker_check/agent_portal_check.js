@@ -100,6 +100,33 @@ async function run(browser, state) {
 	await page.waitForTimeout(DRAWER_ANIMATION_MS);
 	ok("drawer lists the 5 checklist documents", (await drawer.locator('[data-test="doc-row"]').count()) === 5);
 	ok("no document is uploaded yet", (await drawer.getByText("Not uploaded").count()) === 5);
+
+	// Focus and keyboard: focus moves into the drawer on open and Tab never leaves it.
+	const insidePanel = () => page.evaluate(() => Boolean(document.activeElement && document.activeElement.closest(".dr-panel")));
+	ok("focus moved into the drawer on open", await insidePanel());
+	let stayed = true;
+	for (let i = 0; i < 20; i += 1) {
+		await page.keyboard.press("Tab");
+		stayed = stayed && (await insidePanel());
+	}
+	ok("Tab stays inside the drawer (20 presses)", stayed);
+	await page.keyboard.press("Shift+Tab");
+	ok("Shift+Tab stays inside the drawer", await insidePanel());
+
+	// The server's limits reach the file input, and a bad file is stopped before any request.
+	const accept = await drawer.locator(`[data-test="doc-input-${CV}"]`).getAttribute("accept");
+	ok("the file input accepts the server's file types", Boolean(accept) && accept.includes(".pdf"), `accept=${accept}`);
+	let uploadRequests = 0;
+	page.on("request", (req) => { if (req.url().includes("upload_student_document")) uploadRequests += 1; });
+	await drawer.locator(`[data-test="doc-input-${CV}"]`).setInputFiles({ name: "notes.exe", mimeType: "application/octet-stream", buffer: Buffer.from("MZ") });
+	await drawer.locator('[data-test="doc-upload-error"]').waitFor({ timeout: PANEL_TIMEOUT_MS });
+	ok("a wrong file type is stopped in the drawer", (await drawer.locator('[data-test="doc-upload-error"]').innerText()).includes("file types") && uploadRequests === 0);
+	const listed = await callApi(page, "get_student_documents", "GET", { lead: state.leads.a });
+	const maxBytes = listed.data && listed.data.upload_limits ? listed.data.upload_limits.max_bytes : 0;
+	ok("the API sends the upload limits", maxBytes > 0 && Array.isArray(listed.data.upload_limits.extensions), `max_bytes=${maxBytes}`);
+	await drawer.locator(`[data-test="doc-input-${CV}"]`).setInputFiles({ name: "big.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(maxBytes + 1, 0x20) });
+	await drawer.getByText("too large").waitFor({ timeout: PANEL_TIMEOUT_MS });
+	ok("a file one byte over the limit is stopped in the drawer", uploadRequests === 0, `requests=${uploadRequests}`);
 	await page.screenshot({ path: path.join(OUT_DIR, "agent_drawer_empty.png") });
 
 	// Upload a passport from the computer.

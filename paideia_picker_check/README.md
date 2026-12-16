@@ -90,8 +90,16 @@ A sales agent (a `custom_crm` partner sign-in with the `Sales Agent` role) works
 # same env as above, plus PICKER_USER_PASSWORD; clear the site cache once so the portal feature hook loads
 bench --site "$SITE" clear-cache
 "$BENCH_DIR/env/bin/python" agent_seed.py seed
-node agent_portal_check.js          # 28 checks; screenshots in ./out (agent_drawer_*.png)
+node agent_portal_check.js          # 36 checks; screenshots in ./out (agent_drawer_*.png)
 "$BENCH_DIR/env/bin/python" agent_seed.py teardown
 ```
 
-The check signs in as agent A and B and as a staff user, and covers: A sees only their own students; the drawer lists the 5 checklist documents; an upload becomes a private file owned by A on the application form, with a Comment on the Lead; replacing a document; the same bytes in a second slot; A cannot list or upload for B's student and gets the identical "Record not found." as for a missing record; B uploading bytes that A already stored works (no permission error) and cannot see A's student; a wrong file type is refused; Esc closes the drawer and focus returns to the row; a student without an application form shows the empty state and is refused by the API; no sideways scrolling at 375px; a staff sign-in and a Guest are refused by the agent API. `agent_seed.py show` prints what staff would see for A's student.
+The check signs in as agent A and B and as a staff user, and covers: A sees only their own students; the drawer lists the 5 checklist documents; an upload becomes a private file owned by A on the application form, with a Comment on the Lead; replacing a document; the same bytes in a second slot; A cannot list or upload for B's student and gets the identical "Record not found." as for a missing record; B uploading bytes that A already stored works (no permission error) and cannot see A's student; a wrong file type is refused; Esc closes the drawer and focus returns to the row; a student without an application form shows the empty state and is refused by the API; no sideways scrolling at 375px; a staff sign-in and a Guest are refused by the agent API; focus moves into the drawer on open and Tab never leaves it; the file input gets `accept` from the server's `upload_limits`, and a wrong file type or a file one byte over the limit is stopped in the drawer before any request. `agent_seed.py show` prints what staff would see for A's student.
+
+## Shared drawer keyboard check
+
+`drawer_focus_check.js` is read-only. It signs in with `FRAPPE_USER` / `FRAPPE_PASSWORD`, opens the shared `Drawer.vue` from a row on two other screens (CRM contacts and E-commerce items), and checks that focus lands inside the drawer, 25 Tab presses and a Shift+Tab never leave it, and Esc closes it. Screenshots go to `./out`.
+
+```bash
+BASE_URL=http://lemnia.localhost:8001 FRAPPE_USER=Administrator FRAPPE_PASSWORD=<local password> node drawer_focus_check.js
+```
