@@ -137,6 +137,7 @@ async function checkPickerMessage(page, spec) {
 	} else {
 		const text = message ? await dialog.locator(".paideia-mp-empty-msg").first().innerText() : "";
 		ok(`${spec.name}: picker explains why chats are empty`, text.startsWith(BLOCKED_TEXT) && button === 1 && searchHidden === 1, `btn=${button} hiddenSearch=${searchHidden}`);
+		ok(`${spec.name}: focus moved to "Use Upload New" when the search box was hidden`, await page.evaluate(() => document.activeElement?.textContent?.trim() === "Use Upload New"));
 		await page.screenshot({ path: path.join(OUT_DIR, `roles_${spec.name}_blocked.png`) });
 		await dialog.getByRole("button", { name: "Use Upload New" }).click();
 		ok(`${spec.name}: "Use Upload New" opens the upload tab`, await dialog.locator(`#paideia-mp-tab-upload[aria-selected="true"]`).count() === 1);

@@ -155,6 +155,7 @@ async function run(browser, state) {
 	await pageB.getByText("Your students", { exact: true }).waitFor({ timeout: PANEL_TIMEOUT_MS });
 	const shared = await callApi(pageB, "upload_student_document", "POST", { fieldname: PASSPORT, lead: state.leads.b }, { name: "b.pdf", bytes: pdfBytes("second") });
 	ok("B uploads bytes that A already stored (no permission error)", shared.status === 200, `status=${shared.status} ${String(shared.message || "").slice(0, 60)}`);
+	ok("B sees their own file name, not A's, for the shared bytes", shared.data && shared.data.file_name === "b.pdf", `file_name=${shared.data && shared.data.file_name}`);
 	const cross = await callApi(pageB, "get_student_documents", "GET", { lead: state.leads.a });
 	ok("B cannot list A's student documents", cross.status >= 400 && cross.text.includes(NOT_FOUND), `status=${cross.status}`);
 	await ctxB.close();
