@@ -3,6 +3,42 @@ import { AUDIENCE_SCENARIOS } from "./audience-scenarios.js";
 /** Same rule as the server: a Meta dataset / Pixel ID is 5-30 digits. */
 const DATASET_ID_RE = /^\d{5,30}$/;
 
+/** How long (ms) a first Send click stays armed, waiting for the confirming second click. */
+export const SEND_CONFIRM_WINDOW_MS = 6000;
+
+/** Label of the Send button when it is not armed. */
+const SEND_LABEL = "Send to Meta";
+
+/**
+ * Two-click confirmation for a real send, used instead of `window.confirm` (browsers can block
+ * that dialog, and a blocked dialog looked like a send that did nothing).
+ *
+ * @param {number} windowMs How long the first click stays armed.
+ * @param {() => number} now Clock in ms (injectable for tests).
+ * @returns {{press: () => boolean, reset: () => void, readonly armed: boolean}} `press` returns
+ *   true when this click confirms the send (a second click inside the window), else arms it.
+ */
+export function createSendGuard(windowMs = SEND_CONFIRM_WINDOW_MS, now = Date.now) {
+	let armedAt = null;
+	return {
+		press() {
+			const t = now();
+			if (armedAt !== null && t - armedAt <= windowMs) {
+				armedAt = null;
+				return true;
+			}
+			armedAt = t;
+			return false;
+		},
+		reset() {
+			armedAt = null;
+		},
+		get armed() {
+			return armedAt !== null;
+		},
+	};
+}
+
 /**
  * Build a short run id from the current time, so each run makes new visitors.
  *
@@ -49,7 +85,7 @@ function renderRows(tbody, runId) {
 
 /**
  * Wire the Audience Scenarios tab: preview (dry run) and send buttons.
- * Sending posts real events to Meta, so it asks for confirmation first.
+ * Sending posts real events to Meta, so Send must be clicked twice (see `createSendGuard`).
  */
 export function initAudienceLab() {
 	const $ = (id) => document.getElementById(id);
@@ -63,6 +99,16 @@ export function initAudienceLab() {
 	const buttons = [$("aud-preview"), $("aud-send")];
 	const payloadDetails = $("aud-payload-details");
 	const payloadPre = $("aud-payload");
+	const sendButton = buttons[1];
+	const sendGuard = createSendGuard();
+	let disarmTimer = null;
+
+	/** Put the Send button back to its normal, unarmed state. */
+	function disarmSend() {
+		sendGuard.reset();
+		clearTimeout(disarmTimer);
+		sendButton.textContent = SEND_LABEL;
+	}
 
 	siteInput.value = window.location.origin;
 	runInput.value = newRunId();
@@ -89,13 +135,23 @@ export function initAudienceLab() {
 			return;
 		}
 		const eventCount = AUDIENCE_SCENARIOS.reduce((n, s) => n + s.events.length, 0);
-		if (
-			!dryRun &&
-			!window.confirm(
-				`Send ${eventCount} real events for ${AUDIENCE_SCENARIOS.length} made-up visitors to dataset ${datasetId}? They appear in the dataset's event history.`,
-			)
-		) {
+		if (dryRun) {
+			disarmSend();
+		} else if (!sendGuard.press()) {
+			const seconds = Math.round(SEND_CONFIRM_WINDOW_MS / 1000);
+			sendButton.textContent = `Click again to send ${eventCount} events`;
+			setStatus(
+				status,
+				`Not sent yet. Click Send again within ${seconds} s to send ${eventCount} real events for ${AUDIENCE_SCENARIOS.length} made-up visitors to dataset ${datasetId}. They appear in the dataset's event history.`,
+			);
+			clearTimeout(disarmTimer);
+			disarmTimer = setTimeout(() => {
+				disarmSend();
+				setStatus(status, "Send cancelled (no second click). Nothing was sent.");
+			}, SEND_CONFIRM_WINDOW_MS);
 			return;
+		} else {
+			disarmSend();
 		}
 		buttons.forEach((b) => (b.disabled = true));
 		setStatus(status, dryRun ? "Building the batch…" : "Sending to Meta…");

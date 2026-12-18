@@ -218,3 +218,21 @@ test("route only accepts POST", async () => {
 	const res = await dispatchApiRoute({ method: "GET", pathname: ROUTE, readBody: async () => ({}) });
 	assert.equal(res.status, 405);
 });
+
+test("Send needs a second click within the window; nothing is sent on the first click", async () => {
+	const { createSendGuard, SEND_CONFIRM_WINDOW_MS } = await import("../public/audience-lab.js");
+	let t = 1000;
+	const guard = createSendGuard(SEND_CONFIRM_WINDOW_MS, () => t);
+	assert.equal(guard.press(), false, "first click only arms");
+	assert.equal(guard.armed, true);
+	t += SEND_CONFIRM_WINDOW_MS;
+	assert.equal(guard.press(), true, "second click inside the window sends");
+	assert.equal(guard.armed, false, "sending disarms");
+
+	assert.equal(guard.press(), false);
+	t += SEND_CONFIRM_WINDOW_MS + 1;
+	assert.equal(guard.press(), false, "a late second click arms again instead of sending");
+	guard.reset();
+	assert.equal(guard.armed, false);
+	assert.equal(guard.press(), false, "after reset the next click only arms");
+});
