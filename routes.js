@@ -3,7 +3,10 @@ import {
 	buildCapiEvent,
 	buildCapiPayload,
 	sendToMetaCapi,
+	VALID_DATASET_ID_RE,
 } from "./capi.js";
+import { AUDIENCE_SCENARIOS } from "./public/audience-scenarios.js";
+import { buildScenarioEvents } from "./scenarios.js";
 import { getStore, MAX_REQUESTS_PER_BUCKET, validateBucketId } from "./store.js";
 import { sendInboundWebhook, summarizeDuplicates } from "./webhook.js";
 
@@ -101,6 +104,72 @@ async function dispatchWebhookApiRoute({ method, pathname, query = {}, readBody,
 }
 
 /**
+ * Send (or with `dryRun`, only build) every audience scenario event to one dataset as a single CAPI batch.
+ * Never adds `test_event_code`: Meta does not use test events for audiences. Never echoes the token.
+ *
+ * Body: `{ datasetId, accessToken?, siteUrl, runId?, dryRun? }`. Without a body token, the server's
+ * `env.META_CAPI_ACCESS_TOKEN` is used only for datasets listed in `env.META_CAPI_ALLOWED_DATASET_IDS`
+ * (comma-separated), so a hosted copy cannot spend it on any dataset. `runId` defaults to a new
+ * base-36 time stamp. `dryRun` must be a boolean when given.
+ *
+ * @param {object} params Route parameters (see `dispatchApiRoute`).
+ * @returns {Promise<{ status: number, data: unknown }>} 200 dry run / sent, 400 bad input, 405,
+ *   or 502 when Meta refuses or cannot be reached.
+ */
+async function dispatchAudienceScenarios({ method, readBody, clientIp, userAgent, sendFn, env = {} }) {
+	if (method !== "POST") {
+		return { status: 405, data: { ok: false, error: "Method not allowed" } };
+	}
+	try {
+		const body = (await readBody()) || {};
+		const datasetId = typeof body.datasetId === "string" ? body.datasetId.trim() : "";
+		if (!VALID_DATASET_ID_RE.test(datasetId)) {
+			throw new Error("datasetId must be a numeric Meta Dataset / Pixel ID.");
+		}
+		if (body.dryRun !== undefined && typeof body.dryRun !== "boolean") {
+			throw new Error("dryRun must be true or false.");
+		}
+		const runId = (typeof body.runId === "string" && body.runId.trim() ? body.runId.trim() : Date.now().toString(36)).toLowerCase();
+		const built = buildScenarioEvents({ runId, siteUrl: body.siteUrl, clientIp, userAgent });
+		const payload = buildCapiPayload({ events: built.map((item) => item.event) });
+		const scenarios = AUDIENCE_SCENARIOS.map(({ key, target, expect, events }) => ({
+			key,
+			target,
+			expect,
+			events: events.map((e) => e.name),
+		}));
+		if (body.dryRun === true) {
+			return { status: 200, data: { ok: true, dryRun: true, runId, datasetId, scenarios, payload } };
+		}
+		const allowedForEnvToken = String(env.META_CAPI_ALLOWED_DATASET_IDS || "")
+			.split(",")
+			.map((id) => id.trim())
+			.includes(datasetId);
+		const accessToken =
+			(typeof body.accessToken === "string" && body.accessToken.trim()) ||
+			(allowedForEnvToken ? env.META_CAPI_ACCESS_TOKEN : "") ||
+			"";
+		if (!accessToken) {
+			throw new Error(
+				"An access token is required: paste one, or set META_CAPI_ACCESS_TOKEN and list this dataset in META_CAPI_ALLOWED_DATASET_IDS.",
+			);
+		}
+		let result;
+		try {
+			result = await sendFn({ datasetId, accessToken, apiVersion: body.apiVersion || DEFAULT_API_VERSION, payload });
+		} catch (err) {
+			return { status: 502, data: { ok: false, runId, datasetId, error: `Could not reach Meta: ${err.message}` } };
+		}
+		return {
+			status: result.ok ? 200 : 502,
+			data: { ok: result.ok, dryRun: false, runId, datasetId, scenarios, eventCount: payload.data.length, status: result.status, response: result.response },
+		};
+	} catch (err) {
+		return { status: 400, data: { ok: false, error: err.message } };
+	}
+}
+
+/**
  * Dispatch shared `/api/*` routes for both the local Node server and Cloudflare Worker.
  * Returns `null` for non-API paths so the caller can serve static assets.
  *
@@ -137,6 +206,10 @@ export async function dispatchApiRoute({
 		} catch (err) {
 			return { status: err.statusCode || 400, data: { ok: false, error: err.message } };
 		}
+	}
+
+	if (pathname === "/api/capi/audience-scenarios") {
+		return dispatchAudienceScenarios({ method, readBody, clientIp, userAgent, sendFn, env });
 	}
 
 	const postRoutes = new Set(["/api/capi/send", "/api/capi/batch", "/api/form-submit"]);
