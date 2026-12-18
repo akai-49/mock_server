@@ -111,3 +111,22 @@ When `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are not set (such a
 - **SSRF Guard (`POST /api/webhook/send`)**: Rejects non-HTTP(S) URLs, private/loopback/local hostnames, and sends with `redirect: "manual"` (3xx responses are returned as-is and never followed). On Node.js, hostnames are also resolved via `dns.lookup(host, { all: true })` and rejected if any returned IPv4/IPv6 (including IPv4-mapped IPv6) address is loopback, private, link-local, CGNAT, unspecified, or metadata. On Cloudflare Workers where `node:dns` is unavailable, only the hostname check applies.
 - **Secret Handling**: Bucket signing secrets are kept in memory only on the client (never persisted in `localStorage`; any legacy `wh_lab_secret_*` keys are cleared on load). The UI displays a "secret is set" hint from the server's `hasSecret` flag and only sends `secret` when edited.
 - **Security**: Bucket IDs are unguessable random strings (`^[A-Za-z0-9_-]{8,64}$`), but anyone with the bucket URL or ID can read or send to it. **Do not send real customer data or production secrets.**
+
+## Audience Scenarios
+
+The **Audience Scenarios** tab checks MSuite website audiences (the `LIVE TEST · …` audiences) against real Conversions API events.
+
+- One made-up visitor per scenario (`aud-<runId>-<key>@example.com`, same `external_id`), with the events that should put that visitor in or keep them out of one audience. The scenario list and expected results are in `public/audience-scenarios.js`. The events are built in `scenarios.js`.
+- **Preview (dry run)** builds the batch and sends nothing. **Send to Meta** posts one batch to the dataset after a confirmation.
+- Route: `POST /api/capi/audience-scenarios` with `{ datasetId, accessToken?, siteUrl, runId?, dryRun? }`. The token falls back to the `META_CAPI_ACCESS_TOKEN` environment variable. The response never contains the token.
+- The events are real (no `test_event_code`), because Meta does not use test events for audiences. They appear in the dataset's event history.
+- Each run uses a new run ID, so new visitors never mix with older runs.
+
+Limits:
+- Meta adds only people it can match to a Facebook or Instagram account. Made-up `example.com` visitors can stay unmatched, and Meta shows small audiences as "Below 1000". The tab proves that the events arrive with the right fields (check **Events Manager → Overview**). To see real membership, send events for real, consenting people.
+- Events must be less than 7 days old. Audiences can take a few hours to update.
+
+```bash
+META_CAPI_ACCESS_TOKEN=... PORT=4321 npm start   # or paste the token in the tab
+node --test tests/audience-scenarios.test.js
+```

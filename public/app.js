@@ -1,4 +1,5 @@
 import { initWebhookLab } from "./webhook-lab.js";
+import { initAudienceLab } from "./audience-lab.js";
 
 const SCRIPT_STORAGE_KEY = "meta_pixel_custom_script";
 
@@ -839,3 +840,4 @@ function initOnStartup() {
 
 initOnStartup();
 initWebhookLab();
+initAudienceLab();

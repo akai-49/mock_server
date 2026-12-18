@@ -167,6 +167,8 @@ export async function handleRequest(req, res) {
 			readBody: () => readJsonBody(req),
 			clientIp,
 			userAgent,
+			// Only the Audience scenarios token; webhook routes keep their defaults.
+			env: { META_CAPI_ACCESS_TOKEN: process.env.META_CAPI_ACCESS_TOKEN },
 		});
 		sendJson(res, result.status, result.data);
 		return;

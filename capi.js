@@ -5,7 +5,7 @@ export const DEFAULT_API_VERSION = "v26.0";
 export const MAX_BATCH_EVENTS = 1000;
 
 const VALID_API_VERSION_RE = /^v\d+\.\d+$/;
-const VALID_DATASET_ID_RE = /^\d{5,30}$/;
+export const VALID_DATASET_ID_RE = /^\d{5,30}$/;
 
 /**
  * Compute lowercase SHA-256 hex digest for a normalized string.

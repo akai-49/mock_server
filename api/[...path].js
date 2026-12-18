@@ -118,6 +118,8 @@ export default async function handler(req, res) {
 		},
 		clientIp,
 		userAgent,
+		// Only the Audience scenarios token; webhook routes keep their defaults.
+		env: { META_CAPI_ACCESS_TOKEN: process.env.META_CAPI_ACCESS_TOKEN },
 	});
 
 	if (!result) {

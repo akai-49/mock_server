@@ -1673,3 +1673,40 @@ details.payload-details pre {
 	color: var(--text-main);
 	word-break: break-all;
 }
+
+/* Audience Scenarios */
+.aud-table-wrap {
+	overflow-x: auto;
+}
+
+.aud-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 0.82rem;
+}
+
+.aud-table caption {
+	caption-side: bottom;
+	text-align: left;
+	padding-top: 8px;
+	font-size: 0.78rem;
+	opacity: 0.75;
+}
+
+.aud-table th,
+.aud-table td {
+	text-align: left;
+	padding: 7px 10px;
+	border-bottom: 1px solid rgba(148, 163, 184, 0.25);
+	vertical-align: top;
+}
+
+.aud-expect-in {
+	color: #059669;
+	font-weight: 700;
+}
+
+.aud-expect-out {
+	color: #dc2626;
+	font-weight: 700;
+}
