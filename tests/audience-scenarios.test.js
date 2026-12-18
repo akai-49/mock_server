@@ -145,13 +145,56 @@ test("route send posts one batch with the body token, and never echoes the token
 	assert.ok(!JSON.stringify(res.data).includes("SECRET-TOKEN"));
 });
 
-test("route falls back to META_CAPI_ACCESS_TOKEN from env", async () => {
+test("route uses META_CAPI_ACCESS_TOKEN only for datasets in META_CAPI_ALLOWED_DATASET_IDS", async () => {
 	let token;
-	await callRoute(
-		{ datasetId: "1617830606784520", runId: "r1", siteUrl: "https://shop.example.com" },
-		{ sendFn: async (a) => { token = a.accessToken; return { ok: true, status: 200, response: {} }; }, env: { META_CAPI_ACCESS_TOKEN: "ENV-TOKEN" } },
-	);
+	const ok = async (a) => { token = a.accessToken; return { ok: true, status: 200, response: {} }; };
+	const body = { datasetId: "1617830606784520", runId: "r1", siteUrl: "https://shop.example.com" };
+	await callRoute(body, { sendFn: ok, env: { META_CAPI_ACCESS_TOKEN: "ENV-TOKEN", META_CAPI_ALLOWED_DATASET_IDS: "111111, 1617830606784520" } });
 	assert.equal(token, "ENV-TOKEN");
+
+	for (const env of [{ META_CAPI_ACCESS_TOKEN: "ENV-TOKEN" }, { META_CAPI_ACCESS_TOKEN: "ENV-TOKEN", META_CAPI_ALLOWED_DATASET_IDS: "999999" }]) {
+		let spent = false;
+		const res = await callRoute(body, { sendFn: async () => { spent = true; return { ok: true, status: 200, response: {} }; }, env });
+		assert.equal(spent, false);
+		assert.equal(res.status, 400);
+		assert.match(res.data.error, /token/i);
+	}
+});
+
+test("a non-boolean dryRun is refused, never treated as a real send", async () => {
+	for (const dryRun of ["true", 1, "yes", null]) {
+		const res = await callRoute(
+			{ datasetId: "1617830606784520", accessToken: "T", runId: "r1", siteUrl: "https://shop.example.com", dryRun },
+			{ sendFn: async () => assert.fail("must not send") },
+		);
+		assert.equal(res.status, 400, String(dryRun));
+		assert.match(res.data.error, /dryRun/);
+	}
+});
+
+test("a network failure while sending is a 502, not a 400", async () => {
+	const res = await callRoute(
+		{ datasetId: "1617830606784520", accessToken: "T", runId: "r1", siteUrl: "https://shop.example.com" },
+		{ sendFn: async () => { throw new Error("ECONNRESET"); } },
+	);
+	assert.equal(res.status, 502);
+	assert.ok(!JSON.stringify(res.data).includes("\"T\""));
+});
+
+test("every event has a client_user_agent, even when the request sends none", () => {
+	for (const e of build({ userAgent: "" })) assert.ok(e.event.user_data.client_user_agent, e.scenarioKey);
+});
+
+test("run ids are lower-cased, so R1 and r1 are the same visitors and event ids", () => {
+	const upper = build({ runId: "R1" });
+	const lower = build({ runId: "r1" });
+	assert.equal(upper[0].event.event_id, lower[0].event.event_id);
+});
+
+test("the last event of every visitor is in the past, whatever the event count", () => {
+	const events = build({ nowSeconds: NOW });
+	assert.ok(events.every((e) => e.event.event_time < NOW));
+	assert.throws(() => build({ nowSeconds: 0 }), /nowSeconds/);
 });
 
 test("route refuses a send with no token, a bad dataset id, or a bad url, and reports Meta errors as 502", async () => {

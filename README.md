@@ -117,8 +117,9 @@ When `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are not set (such a
 The **Audience Scenarios** tab checks MSuite website audiences (the `LIVE TEST · …` audiences) against real Conversions API events.
 
 - One made-up visitor per scenario (`aud-<runId>-<key>@example.com`, same `external_id`), with the events that should put that visitor in or keep them out of one audience. The scenario list and expected results are in `public/audience-scenarios.js`. The events are built in `scenarios.js`.
-- **Preview (dry run)** builds the batch and sends nothing. **Send to Meta** posts one batch to the dataset after a confirmation.
-- Route: `POST /api/capi/audience-scenarios` with `{ datasetId, accessToken?, siteUrl, runId?, dryRun? }`. The token falls back to the `META_CAPI_ACCESS_TOKEN` environment variable. The response never contains the token.
+- **Preview (dry run)** builds the batch, shows the payload and sends nothing. **Send to Meta** posts one batch to the dataset after a confirmation.
+- Route: `POST /api/capi/audience-scenarios` with `{ datasetId, accessToken?, siteUrl, runId?, dryRun? }`. `dryRun` must be `true` or `false`. A blank user agent gets a fixed one, because Meta needs it on website events. Network failures return 502. The response never contains the token.
+- Without a token in the body, the server uses `META_CAPI_ACCESS_TOKEN` only for dataset IDs listed in `META_CAPI_ALLOWED_DATASET_IDS` (comma-separated). This stops a hosted copy from spending the token on any dataset.
 - The events are real (no `test_event_code`), because Meta does not use test events for audiences. They appear in the dataset's event history.
 - Each run uses a new run ID, so new visitors never mix with older runs.
 
@@ -127,6 +128,6 @@ Limits:
 - Events must be less than 7 days old. Audiences can take a few hours to update.
 
 ```bash
-META_CAPI_ACCESS_TOKEN=... PORT=4321 npm start   # or paste the token in the tab
+META_CAPI_ACCESS_TOKEN=... META_CAPI_ALLOWED_DATASET_IDS=<dataset id> PORT=4321 npm start   # or paste the token in the tab
 node --test tests/audience-scenarios.test.js
 ```

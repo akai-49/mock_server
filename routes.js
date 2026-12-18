@@ -107,11 +107,14 @@ async function dispatchWebhookApiRoute({ method, pathname, query = {}, readBody,
  * Send (or with `dryRun`, only build) every audience scenario event to one dataset as a single CAPI batch.
  * Never adds `test_event_code`: Meta does not use test events for audiences. Never echoes the token.
  *
- * Body: `{ datasetId, accessToken?, siteUrl, runId?, dryRun? }`. The token falls back to
- * `env.META_CAPI_ACCESS_TOKEN`; `runId` defaults to a new base-36 time stamp.
+ * Body: `{ datasetId, accessToken?, siteUrl, runId?, dryRun? }`. Without a body token, the server's
+ * `env.META_CAPI_ACCESS_TOKEN` is used only for datasets listed in `env.META_CAPI_ALLOWED_DATASET_IDS`
+ * (comma-separated), so a hosted copy cannot spend it on any dataset. `runId` defaults to a new
+ * base-36 time stamp. `dryRun` must be a boolean when given.
  *
  * @param {object} params Route parameters (see `dispatchApiRoute`).
- * @returns {Promise<{ status: number, data: unknown }>} 200 dry run / sent, 400 bad input, 405, or 502 Meta error.
+ * @returns {Promise<{ status: number, data: unknown }>} 200 dry run / sent, 400 bad input, 405,
+ *   or 502 when Meta refuses or cannot be reached.
  */
 async function dispatchAudienceScenarios({ method, readBody, clientIp, userAgent, sendFn, env = {} }) {
 	if (method !== "POST") {
@@ -123,7 +126,10 @@ async function dispatchAudienceScenarios({ method, readBody, clientIp, userAgent
 		if (!VALID_DATASET_ID_RE.test(datasetId)) {
 			throw new Error("datasetId must be a numeric Meta Dataset / Pixel ID.");
 		}
-		const runId = typeof body.runId === "string" && body.runId.trim() ? body.runId.trim() : Date.now().toString(36);
+		if (body.dryRun !== undefined && typeof body.dryRun !== "boolean") {
+			throw new Error("dryRun must be true or false.");
+		}
+		const runId = (typeof body.runId === "string" && body.runId.trim() ? body.runId.trim() : Date.now().toString(36)).toLowerCase();
 		const built = buildScenarioEvents({ runId, siteUrl: body.siteUrl, clientIp, userAgent });
 		const payload = buildCapiPayload({ events: built.map((item) => item.event) });
 		const scenarios = AUDIENCE_SCENARIOS.map(({ key, target, expect, events }) => ({
@@ -135,12 +141,25 @@ async function dispatchAudienceScenarios({ method, readBody, clientIp, userAgent
 		if (body.dryRun === true) {
 			return { status: 200, data: { ok: true, dryRun: true, runId, datasetId, scenarios, payload } };
 		}
+		const allowedForEnvToken = String(env.META_CAPI_ALLOWED_DATASET_IDS || "")
+			.split(",")
+			.map((id) => id.trim())
+			.includes(datasetId);
 		const accessToken =
-			(typeof body.accessToken === "string" && body.accessToken.trim()) || env.META_CAPI_ACCESS_TOKEN || "";
+			(typeof body.accessToken === "string" && body.accessToken.trim()) ||
+			(allowedForEnvToken ? env.META_CAPI_ACCESS_TOKEN : "") ||
+			"";
 		if (!accessToken) {
-			throw new Error("An access token is required: paste one or set META_CAPI_ACCESS_TOKEN.");
+			throw new Error(
+				"An access token is required: paste one, or set META_CAPI_ACCESS_TOKEN and list this dataset in META_CAPI_ALLOWED_DATASET_IDS.",
+			);
 		}
-		const result = await sendFn({ datasetId, accessToken, apiVersion: body.apiVersion || DEFAULT_API_VERSION, payload });
+		let result;
+		try {
+			result = await sendFn({ datasetId, accessToken, apiVersion: body.apiVersion || DEFAULT_API_VERSION, payload });
+		} catch (err) {
+			return { status: 502, data: { ok: false, runId, datasetId, error: `Could not reach Meta: ${err.message}` } };
+		}
 		return {
 			status: result.ok ? 200 : 502,
 			data: { ok: result.ok, dryRun: false, runId, datasetId, scenarios, eventCount: payload.data.length, status: result.status, response: result.response },

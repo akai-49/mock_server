@@ -1710,3 +1710,12 @@ details.payload-details pre {
 	color: #dc2626;
 	font-weight: 700;
 }
+
+.aud-payload {
+	max-height: 360px;
+	overflow: auto;
+	font-size: 0.74rem;
+	padding: 10px;
+	border-radius: var(--radius-md);
+	background: rgba(148, 163, 184, 0.12);
+}

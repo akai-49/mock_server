@@ -1,5 +1,8 @@
 import { AUDIENCE_SCENARIOS } from "./audience-scenarios.js";
 
+/** Same rule as the server: a Meta dataset / Pixel ID is 5-30 digits. */
+const DATASET_ID_RE = /^\d{5,30}$/;
+
 /**
  * Build a short run id from the current time, so each run makes new visitors.
  *
@@ -58,6 +61,8 @@ export function initAudienceLab() {
 	const status = $("aud-status");
 	const rows = $("aud-rows");
 	const buttons = [$("aud-preview"), $("aud-send")];
+	const payloadDetails = $("aud-payload-details");
+	const payloadPre = $("aud-payload");
 
 	siteInput.value = window.location.origin;
 	runInput.value = newRunId();
@@ -70,11 +75,24 @@ export function initAudienceLab() {
 	 * @param {boolean} dryRun True to only build the batch.
 	 */
 	async function run(dryRun) {
+		payloadDetails.hidden = true;
+		payloadPre.textContent = "";
+		const datasetId = datasetInput.value.trim();
+		if (!DATASET_ID_RE.test(datasetId)) {
+			setStatus(status, "Enter a numeric Dataset ID (5-30 digits).", "error");
+			datasetInput.focus();
+			return;
+		}
+		if (!/^https?:\/\//i.test(siteInput.value.trim())) {
+			setStatus(status, "Enter a site URL that starts with http:// or https://.", "error");
+			siteInput.focus();
+			return;
+		}
 		const eventCount = AUDIENCE_SCENARIOS.reduce((n, s) => n + s.events.length, 0);
 		if (
 			!dryRun &&
 			!window.confirm(
-				`Send ${eventCount} real events for ${AUDIENCE_SCENARIOS.length} made-up visitors to dataset ${datasetInput.value.trim()}? They appear in the dataset's event history.`,
+				`Send ${eventCount} real events for ${AUDIENCE_SCENARIOS.length} made-up visitors to dataset ${datasetId}? They appear in the dataset's event history.`,
 			)
 		) {
 			return;
@@ -86,14 +104,21 @@ export function initAudienceLab() {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({
-					datasetId: datasetInput.value.trim(),
+					datasetId,
 					accessToken: tokenInput.value.trim(),
 					siteUrl: siteInput.value.trim(),
 					runId: runInput.value.trim(),
 					dryRun,
 				}),
 			});
-			const data = await res.json();
+			const text = await res.text();
+			let data;
+			try {
+				data = JSON.parse(text);
+			} catch {
+				setStatus(status, `Failed: HTTP ${res.status} (not a JSON reply).`, "error");
+				return;
+			}
 			if (!data.ok) {
 				const metaError = data.response?.error?.message;
 				setStatus(status, `Failed: ${metaError || data.error || `HTTP ${res.status}`}`, "error");
@@ -101,6 +126,8 @@ export function initAudienceLab() {
 			}
 			if (dryRun) {
 				setStatus(status, `Preview ready: ${data.payload.data.length} events for run ${data.runId}. Nothing was sent.`, "success");
+				payloadPre.textContent = JSON.stringify(data.payload, null, 2);
+				payloadDetails.hidden = false;
 				return;
 			}
 			const received = data.response?.events_received ?? "?";
