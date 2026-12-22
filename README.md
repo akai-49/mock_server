@@ -8,6 +8,11 @@ Standalone web app (runs locally on Node.js or on **Cloudflare Workers + Static 
 - **E-Commerce Funnel & Microdata**: Step through the shopping funnel with live Schema.org `Product` microdata tags on the page.
 - **Live Event Log**: Inspect all event fires, event IDs, and custom data payloads in real time.
 
+## Other tools in this repo
+
+- [otp_login_check](otp_login_check/README.md): a local website that signs in with a one-time code from the `auth` app.
+  It is not part of the hosted app.
+
 ## Run Locally (Node.js)
 
 ```bash
