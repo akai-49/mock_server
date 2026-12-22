@@ -15,12 +15,16 @@ function refusal(status, errorCode, message) {
   return { status, message: { status: "error", success: false, error_code: errorCode, message } };
 }
 
-/** The whole body of a request, as text. */
-async function readText(request) {
+/** The JSON a request carries, or null if it is none. */
+async function readJson(request) {
   request.setEncoding("utf8");
   let text = "";
-  for await (const part of request) text += part;
-  return text;
+  try {
+    for await (const part of request) text += part;
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -62,7 +66,7 @@ export function createFakeAuth({ code, apiKey, apiSecret }) {
     /** Send `body` as JSON. */
     const reply = (status, body) =>
       response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
-    const text = await readText(request);
+    const body = await readJson(request);
     const action = request.url.startsWith(METHOD) ? request.url.slice(METHOD.length) : "";
     if (request.method !== "POST" || !["send_code", "verify_code"].includes(action)) {
       return reply(404, { exc_type: "DoesNotExistError" });
@@ -70,7 +74,7 @@ export function createFakeAuth({ code, apiKey, apiSecret }) {
     if (request.headers.authorization !== `token ${apiKey}:${apiSecret}`) {
       return reply(401, { exc_type: "AuthenticationError" });
     }
-    const { status, message } = answer(action, JSON.parse(text));
+    const { status, message } = answer(action, body ?? {});
     return reply(status, { message });
   });
   server.sent = sent;

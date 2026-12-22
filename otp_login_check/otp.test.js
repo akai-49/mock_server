@@ -162,6 +162,7 @@ test("auth stopped, slow, or answering something else", async () => {
   const answers = {
     html: (response) => response.end("<html>Not Found</html>"),
     slow: () => {},
+    "slow in the middle": (response) => response.writeHead(200).write("{"),
     "no message object": (response) => response.writeHead(403).end('{"exc_type":"PermissionError"}'),
     "dropped connection": (response) => response.destroy(),
   };
@@ -171,6 +172,8 @@ test("auth stopped, slow, or answering something else", async () => {
     for (let i = 0; i < 2; i++) {
       const failed = await call(port, "/api/send", { phone: PHONE, channel: "sms" });
       assert.deepEqual([failed.status, failed.json.error_code], [502, "AUTH_UNREACHABLE"], name);
+      // a slow auth may have sent the code already: the person must be told
+      assert.equal(/may still arrive/.test(failed.json.message), name.startsWith("slow"), name);
     }
   }
   const { port, upstream } = await start();
@@ -233,6 +236,16 @@ test("the page names the auth it uses", async () => {
   const page = await call(port, "/", undefined, { method: "GET" });
   assert.ok(page.text.includes(`auth.localhost:${upstream.address().port}`));
   assert.ok(!page.text.includes("{{"));
+});
+
+test("the fake auth refuses a body it can't read, and goes on", async () => {
+  const port = await listen(createFakeAuth({ code: CODE, apiKey: KEY, apiSecret: SECRET }));
+  const headers = { authorization: `token ${KEY}:${SECRET}` };
+  const path = "/api/method/auth.api.v1.codes.send_code";
+  for (const body of ["{", "null", "", "[]", '{"phone":1}']) {
+    assert.equal((await call(port, path, body, { headers })).status, 400, body);
+  }
+  assert.equal((await call(port, path, { phone: PHONE }, { headers })).status, 200);
 });
 
 test("readConfig reads and refuses", () => {

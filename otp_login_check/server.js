@@ -64,8 +64,8 @@ function refusal(status, errorCode, message) {
   return { status, body: { status: "error", success: false, error_code: errorCode, message } };
 }
 
-/** Post to one of auth's code methods. Resolves to its status and text; rejects if it can't be reached in time. */
-function postToAuth({ authUrl, apiKey, apiSecret, timeoutMs }, method, fields) {
+/** Post to one of auth's code methods. Resolves to its status and text; rejects if it can't, or `signal` aborts. */
+function postToAuth({ authUrl, apiKey, apiSecret }, method, fields, signal) {
   return new Promise((resolve, reject) => {
     const request = http.request(
       {
@@ -79,7 +79,7 @@ function postToAuth({ authUrl, apiKey, apiSecret, timeoutMs }, method, fields) {
           "content-type": "application/json",
           accept: "application/json",
         },
-        signal: AbortSignal.timeout(timeoutMs),
+        signal,
       },
       (response) => {
         let text = "";
@@ -96,11 +96,12 @@ function postToAuth({ authUrl, apiKey, apiSecret, timeoutMs }, method, fields) {
 
 /** Ask auth, and give back its status and its own reply, or say why there is none. */
 async function askAuth(config, method, fields) {
+  const signal = AbortSignal.timeout(config.timeoutMs);
   let answer;
   try {
-    answer = await postToAuth(config, method, fields);
-  } catch (failed) {
-    const reason = failed.name === "TimeoutError" ? "took too long; a code may still arrive" : "can't be reached";
+    answer = await postToAuth(config, method, fields, signal);
+  } catch {
+    const reason = signal.aborted ? "took too long; a code may still arrive" : "can't be reached";
     return refusal(502, "AUTH_UNREACHABLE", `auth ${reason}.`);
   }
   try {
