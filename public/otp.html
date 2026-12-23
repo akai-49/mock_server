@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<!-- A phone number and a code are typed here: only our own files may run. A pasted Meta Pixel must never load. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'self'" />
+<meta name="robots" content="noindex" />
+<title>OTP codes | MSuite Test Lab</title>
+<link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+<a class="skip" href="#main-content">Skip to the page</a>
+<div id="sidebar" class="sidebar"><p class="lab-name">MSuite Test Lab</p><nav id="nav" aria-label="Tools"></nav></div>
+<div id="backdrop" class="backdrop"></div>
+<div id="content" class="content">
+<div class="topbar"><button id="menu-button" type="button" class="menu-button" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><span id="page-name"></span></div>
+<p id="strip" class="strip"></p>
+<main id="main-content" tabindex="-1">
+<header class="page-head"><div><h1 tabindex="-1">OTP codes</h1><p class="lead">Sign in with a one-time code from the auth app.</p></div></header>
+
+<div id="unavailable" class="prose" hidden>
+<h2>This copy can't send codes</h2>
+<p>OTP codes work only in the lab on your own computer. In the <code>mock_server</code> folder, run <code>npm start</code> for practice codes, or <code>npm run otp</code> for real ones. Then open the address that it prints.</p>
+</div>
+
+<div id="otp" class="otp" hidden>
+<div>
+<form id="ask">
+<div class="field"><label for="phone">Mobile number</label><input id="phone" type="tel" autocomplete="tel" placeholder="+91 98765 43210" required aria-describedby="phone-error phone-hint" /><p id="phone-error" class="hint bad" role="alert"></p><p id="phone-hint" class="hint">Start with the country code.</p></div>
+<fieldset><legend>Send the code by</legend><div class="pick"><label><input type="radio" name="channel" value="whatsapp" checked /> WhatsApp</label><label><input type="radio" name="channel" value="sms" /> SMS</label></div></fieldset>
+<button id="send" class="primary">Send code</button>
+</form>
+
+<form id="check" hidden>
+<div><h2 id="check-title" tabindex="-1">Enter the code</h2><p id="sent-to" class="hint"></p></div>
+<div class="field"><label for="code">Code</label><input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required aria-describedby="code-error" /><p id="code-error" class="hint bad" role="alert"></p></div>
+<button id="verify" class="primary">Verify</button>
+<div class="links"><button id="again" type="button" class="link">Send again</button><button id="other" type="button" class="link">Send by SMS instead</button><button id="change" type="button" class="link">Change number</button></div>
+</form>
+
+<div id="done" class="otp-done" hidden>
+<div><div class="signed-in"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m8 12.5 2.7 2.7L16 9.5"/></svg><h2 id="done-title" tabindex="-1">Signed in</h2></div><p class="hint">auth accepted the code.</p></div>
+<dl class="facts"><div><dt>Number</dt><dd id="done-number"></dd></div><div><dt>Sent by</dt><dd id="done-channel"></dd></div><div><dt>Send to sign-in</dt><dd id="done-time"></dd></div></dl>
+<button id="restart" type="button">Start again</button>
+</div>
+<p id="news" class="feedback" role="status"></p>
+</div>
+
+<section class="otp-replies"><h2>Replies from auth</h2>
+<p id="no-replies" class="empty">Send a code to see how auth answers: the status, the time it took and any error.</p>
+<table id="replies" class="stack" hidden><thead><tr><th scope="col">Time</th><th scope="col">Call</th><th scope="col">Status</th><th scope="col">Took</th><th scope="col">Result</th></tr></thead><tbody id="reply-rows"></tbody></table>
+</section>
+</div>
+</main>
+</div>
+<script src="/otp.js" type="module"></script>
+</body>
+</html>

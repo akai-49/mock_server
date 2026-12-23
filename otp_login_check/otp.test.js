@@ -2,7 +2,8 @@ import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import { createFakeAuth } from "./fake_auth.js";
-import { createSite, readConfig } from "./server.js";
+import { createLabServer, otpSettings } from "../server.js";
+import { readConfig } from "./server.js";
 
 const PHONE = "+919876543210";
 const CODE = "246810";
@@ -39,20 +40,21 @@ async function listen(server) {
   return server.address().port;
 }
 
-/** A site in front of `auth` (a fake auth unless given), with the numbers it may use. */
+/** The lab in front of `auth` (a fake auth unless given), with the numbers it may use. */
 async function start({ auth, allowedPhones = [PHONE], timeoutMs = 2000 } = {}) {
   const requests = [];
   const upstream = auth ?? createFakeAuth({ code: CODE, apiKey: KEY, apiSecret: SECRET });
   upstream.prependListener("request", (request) => requests.push(request.url));
   const authPort = await listen(upstream);
   const config = {
+    mode: "real",
     authUrl: new URL(`http://auth.localhost:${authPort}`),
     apiKey: KEY,
     apiSecret: SECRET,
     allowedPhones: allowedPhones && new Set(allowedPhones),
     timeoutMs,
   };
-  const port = await listen(createSite(config));
+  const port = await listen(createLabServer(config));
   return { port, requests, upstream };
 }
 
@@ -90,27 +92,27 @@ function call(port, path, body, { method = "POST", headers = {} } = {}) {
 
 test("the right code signs in, and only once", async () => {
   const { port } = await start();
-  const sent = await call(port, "/api/send", { phone: PHONE, channel: "whatsapp" });
+  const sent = await call(port, "/api/otp/send", { phone: PHONE, channel: "whatsapp" });
   assert.equal(sent.status, 200);
   assert.equal(sent.json.success, true);
   const body = { phone: PHONE, code: CODE, channel: "whatsapp" };
-  const first = await call(port, "/api/verify", body);
+  const first = await call(port, "/api/otp/verify", body);
   assert.deepEqual([first.status, first.json.verified], [200, true]);
-  const again = await call(port, "/api/verify", body);
+  const again = await call(port, "/api/otp/verify", body);
   assert.deepEqual([again.status, again.json.error_code], [401, "CODE_INVALID"]);
 });
 
 test("the channel reaches auth", async () => {
   for (const channel of ["whatsapp", "sms"]) {
     const { port, upstream } = await start();
-    await call(port, "/api/send", { phone: PHONE, channel });
+    await call(port, "/api/otp/send", { phone: PHONE, channel });
     assert.equal(upstream.sent.at(-1).channel, channel);
     const other = channel === "sms" ? "whatsapp" : "sms";
-    const crossed = await call(port, "/api/verify", { phone: PHONE, code: CODE, channel: other });
+    const crossed = await call(port, "/api/otp/verify", { phone: PHONE, code: CODE, channel: other });
     assert.equal(crossed.status, 401);
   }
   const { port } = await start();
-  const unknown = await call(port, "/api/send", { phone: PHONE, channel: "email" });
+  const unknown = await call(port, "/api/otp/send", { phone: PHONE, channel: "email" });
   assert.deepEqual([unknown.status, unknown.json.error_code], [400, "CHANNEL_INVALID"]);
 });
 
@@ -122,12 +124,12 @@ test("auth's refusals pass through", async () => {
     [limited, 429, "CODE_LIMITED"],
     [down, 503, "CODE_PROVIDER_UNAVAILABLE"],
   ]) {
-    const refused = await call(port, "/api/send", { phone, channel: "sms" });
+    const refused = await call(port, "/api/otp/send", { phone, channel: "sms" });
     assert.deepEqual([refused.status, refused.json.error_code], [status, code]);
     assert.ok(refused.json.message);
   }
-  await call(port, "/api/send", { phone: PHONE, channel: "sms" });
-  const wrong = await call(port, "/api/verify", { phone: PHONE, code: "000000", channel: "sms" });
+  await call(port, "/api/otp/send", { phone: PHONE, channel: "sms" });
+  const wrong = await call(port, "/api/otp/verify", { phone: PHONE, code: "000000", channel: "sms" });
   assert.deepEqual([wrong.status, wrong.json.error_code], [401, "CODE_INVALID"]);
 });
 
@@ -135,7 +137,7 @@ test("numbers that are not E.164 never reach auth", async () => {
   const { port, requests } = await start();
   // auth strips \x1c as spacing and JavaScript doesn't: such a number must not slip past the list
   for (const phone of ["98765 43210", "", "abc", "+0123456789", "+91\x1c9812345678"]) {
-    const refused = await call(port, "/api/send", { phone, channel: "sms" });
+    const refused = await call(port, "/api/otp/send", { phone, channel: "sms" });
     assert.deepEqual([refused.status, refused.json.error_code], [400, "PHONE_INVALID"], JSON.stringify(phone));
   }
   assert.equal(requests.length, 0);
@@ -144,7 +146,7 @@ test("numbers that are not E.164 never reach auth", async () => {
 test("numbers not in ALLOWED_PHONES are refused", async () => {
   for (const allowedPhones of [[PHONE], []]) {
     const { port, requests } = await start({ allowedPhones });
-    for (const path of ["/api/send", "/api/verify"]) {
+    for (const path of ["/api/otp/send", "/api/otp/verify"]) {
       const refused = await call(port, path, { phone: "+919812345678", code: CODE, channel: "sms" });
       assert.deepEqual([refused.status, refused.json.error_code], [403, "PHONE_NOT_ALLOWED"]);
     }
@@ -154,7 +156,7 @@ test("numbers not in ALLOWED_PHONES are refused", async () => {
 
 test("spaces and dashes don't defeat the list", async () => {
   const { port } = await start();
-  const sent = await call(port, "/api/send", { phone: "+91 (98765)-43210", channel: "sms" });
+  const sent = await call(port, "/api/otp/send", { phone: "+91 (98765)-43210", channel: "sms" });
   assert.equal(sent.status, 200);
 });
 
@@ -170,7 +172,7 @@ test("auth stopped, slow, or answering something else", async () => {
     const auth = http.createServer((_request, response) => answer(response));
     const { port } = await start({ auth, timeoutMs: 100 });
     for (let i = 0; i < 2; i++) {
-      const failed = await call(port, "/api/send", { phone: PHONE, channel: "sms" });
+      const failed = await call(port, "/api/otp/send", { phone: PHONE, channel: "sms" });
       assert.deepEqual([failed.status, failed.json.error_code], [502, "AUTH_UNREACHABLE"], name);
       // a slow auth may have sent the code already: the person must be told
       assert.equal(/may still arrive/.test(failed.json.message), name.startsWith("slow"), name);
@@ -180,9 +182,9 @@ test("auth stopped, slow, or answering something else", async () => {
   open = open.filter((server) => server !== upstream);
   upstream.closeAllConnections();
   await new Promise((done) => upstream.close(done));
-  const stopped = await call(port, "/api/send", { phone: PHONE, channel: "sms" });
+  const stopped = await call(port, "/api/otp/send", { phone: PHONE, channel: "sms" });
   assert.equal(stopped.json.error_code, "AUTH_UNREACHABLE");
-  assert.equal((await call(port, "/", undefined, { method: "GET" })).status, 200);
+  assert.equal((await call(port, "/otp.html", undefined, { method: "GET" })).status, 200);
 });
 
 test("another website can't send", async () => {
@@ -193,14 +195,16 @@ test("another website can't send", async () => {
     { origin: "http://localhost:1" },
     { host: "example.com" },
     { host: "localhost.example.com" },
+    { host: "lab.ngrok-free.app", origin: "https://lab.ngrok-free.app" },
+    { "x-forwarded-for": "203.0.113.7" }, // a tunnel that rewrites Host
     { "content-type": "text/plain" },
     { "content-type": "application/x-www-form-urlencoded" },
   ]) {
-    const refused = await call(port, "/api/send", { phone: PHONE, channel: "sms" }, { headers });
+    const refused = await call(port, "/api/otp/send", { phone: PHONE, channel: "sms" }, { headers });
     assert.equal(refused.status, 403, JSON.stringify(headers));
   }
   assert.equal(requests.length, 0);
-  const own = await call(port, "/api/send", { phone: PHONE, channel: "sms" }, { headers: { origin: `http://localhost:${port}` } });
+  const own = await call(port, "/api/otp/send", { phone: PHONE, channel: "sms" }, { headers: { origin: `http://localhost:${port}` } });
   assert.equal(own.status, 200);
 });
 
@@ -216,26 +220,62 @@ test("bad bodies are refused", async () => {
     JSON.stringify({ phone: PHONE, channel: { a: 1 } }),
     JSON.stringify({ phone: PHONE, channel: "sms", pad: "x".repeat(5000) }),
   ]) {
-    const refused = await call(port, "/api/send", body);
+    const refused = await call(port, "/api/otp/send", body);
     assert.deepEqual([refused.status, refused.json.error_code], [400, "BAD_REQUEST"], body.slice(0, 60));
   }
-  const noCode = await call(port, "/api/verify", { phone: PHONE, channel: "sms" });
+  const noCode = await call(port, "/api/otp/verify", { phone: PHONE, channel: "sms" });
   assert.equal(noCode.json.error_code, "BAD_REQUEST");
   assert.equal(requests.length, 0);
 });
 
-test("other addresses and methods are not found", async () => {
-  const { port } = await start();
-  for (const [path, method] of [["/.env", "GET"], ["/../.env", "GET"], ["/api/send", "GET"], ["/", "POST"]]) {
+test("only a post sends, and files outside public/ stay private", async () => {
+  const { port, requests } = await start();
+  for (const [path, method] of [["/api/otp/send", "GET"], ["/api/otp/verify", "PUT"], ["/api/otp/nope", "POST"], ["/api/otp/", "POST"], ["/api/otp/status", "POST"]]) {
     assert.equal((await call(port, path, {}, { method })).status, 404, `${method} ${path}`);
+  }
+  for (const path of ["/.env", "/../otp_login_check/.env", "/%2e%2e/otp_login_check/.env", "/otp_login_check/.env"]) {
+    const refused = await call(port, path, undefined, { method: "GET" });
+    assert.ok([403, 404].includes(refused.status), path);
+  }
+  assert.equal(requests.length, 0);
+});
+
+test("the page learns the mode and the auth, and nothing else", async () => {
+  const { port, upstream } = await start();
+  const status = await call(port, "/api/otp/status", undefined, { method: "GET" });
+  assert.deepEqual([status.status, status.json], [200, { mode: "real", auth: `auth.localhost:${upstream.address().port}` }]);
+  const away = await call(port, "/api/otp/status", undefined, { method: "GET", headers: { host: "lab.ngrok-free.app" } });
+  assert.deepEqual([away.status, away.json.error_code], [403, "FORBIDDEN"]);
+});
+
+test("no other site can put the page in a frame", async () => {
+  const { port } = await start();
+  for (const path of ["/otp.html", "/OTP.html", "/otp.html?x=1"]) {
+    const headers = await new Promise((done) => http.get({ host: "127.0.0.1", port, path }, (r) => done(r.resume().headers)));
+    assert.equal(headers["x-frame-options"], "DENY", path);
   }
 });
 
-test("the page names the auth it uses", async () => {
-  const { port, upstream } = await start();
-  const page = await call(port, "/", undefined, { method: "GET" });
-  assert.ok(page.text.includes(`auth.localhost:${upstream.address().port}`));
-  assert.ok(!page.text.includes("{{"));
+test("practice codes unless real ones are asked for, and those on this computer only", async () => {
+  const practice = await otpSettings([], {});
+  open.push(practice.config.auth);
+  assert.deepEqual([practice.config.mode, practice.port, practice.host], ["practice", 4321, undefined]);
+  const port = await listen(createLabServer(practice.config));
+  const { json } = await call(port, "/api/otp/status", undefined, { method: "GET" });
+  assert.equal(json.mode, "practice");
+  const body = { phone: "+447911123456", channel: "sms" };
+  assert.equal((await call(port, "/api/otp/send", body)).status, 200);
+  assert.equal((await call(port, "/api/otp/verify", { ...body, code: json.practice_code })).json.verified, true);
+
+  const real = await otpSettings(["--real-codes"], { ...ENV, ALLOWED_PHONES: PHONE });
+  assert.deepEqual([real.config.mode, real.port, real.host], ["real", 8012, "127.0.0.1"]);
+  await assert.rejects(otpSettings(["--real-codes"], {}), /AUTH_URL/);
+});
+
+test("a request that can't be read doesn't stop the lab", async () => {
+  const { port } = await start();
+  assert.equal((await call(port, "/", undefined, { method: "GET", headers: { host: "a b" } })).status, 400);
+  assert.equal((await call(port, "/", undefined, { method: "GET" })).status, 200);
 });
 
 test("the fake auth refuses a body it can't read, and goes on", async () => {
@@ -275,11 +315,12 @@ test("readConfig reads and refuses", () => {
 
 test("the key, the secret and the code stay on the server", async () => {
   const { port } = await start();
-  const answers = [await call(port, "/", undefined, { method: "GET" })];
-  answers.push(await call(port, "/api/send", { phone: PHONE, channel: "sms" }));
-  answers.push(await call(port, "/api/verify", { phone: PHONE, code: "111111", channel: "sms" }));
+  const answers = [await call(port, "/otp.html", undefined, { method: "GET" })];
+  answers.push(await call(port, "/api/otp/status", undefined, { method: "GET" }));
+  answers.push(await call(port, "/api/otp/send", { phone: PHONE, channel: "sms" }));
+  answers.push(await call(port, "/api/otp/verify", { phone: PHONE, code: "111111", channel: "sms" }));
   const wrongKey = await start({ auth: createFakeAuth({ code: CODE, apiKey: "other", apiSecret: "other" }) });
-  answers.push(await call(wrongKey.port, "/api/send", { phone: PHONE, channel: "sms" }));
+  answers.push(await call(wrongKey.port, "/api/otp/send", { phone: PHONE, channel: "sms" }));
   assert.equal(answers.at(-1).json.error_code, "AUTH_UNREACHABLE");
   const seen = answers.map((answer) => answer.text).join("\n") + printed.join("\n");
   for (const hidden of [KEY, SECRET, CODE, "111111", PHONE]) {

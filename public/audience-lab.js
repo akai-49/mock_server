@@ -57,7 +57,7 @@ function newRunId() {
  */
 function setStatus(el, msg, type = "info") {
 	el.textContent = msg;
-	el.style.color = type === "error" ? "#dc2626" : type === "success" ? "#059669" : "";
+	el.dataset.type = type;
 }
 
 /**
@@ -71,11 +71,11 @@ function renderRows(tbody, runId) {
 	tbody.replaceChildren(
 		...AUDIENCE_SCENARIOS.map((s) => {
 			const tr = document.createElement("tr");
-			const cells = [s.target, `aud-${runId}-${s.key}`, s.events.map((e) => e.name).join(" → "), s.expect === "in" ? "In" : "Out"];
+			const cells = [s.target, `aud-${runId}-${s.key}`, s.events.map((e) => e.name).join(", "), s.expect === "in" ? "In" : "Out"];
 			cells.forEach((text, i) => {
 				const td = document.createElement("td");
 				td.textContent = text;
-				if (i === 3) td.className = s.expect === "in" ? "aud-expect-in" : "aud-expect-out";
+				td.dataset.label = ["Audience", "Visitor", "Events", "Expected"][i];
 				tr.append(td);
 			});
 			return tr;

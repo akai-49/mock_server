@@ -6,11 +6,14 @@ import {
 	summarize,
 	toCsv,
 } from "./mentions.js";
+import { setRequestCount } from "./shell.js";
 
 const BUCKET_STORAGE_KEY = "wh_lab_bucket_id";
 const FIELD_MAP_STORAGE_PREFIX = "wh_lab_mentions_field_map_";
 const LEGACY_SECRET_STORAGE_PREFIX = "wh_lab_secret_";
 const POLL_INTERVAL_MS = 3000;
+/** On the other pages, only the request count in the sidebar needs to be fresh. */
+const COUNT_INTERVAL_MS = 15000;
 const BUCKET_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 
 /**
@@ -112,7 +115,9 @@ async function copyText(text) {
 }
 
 /**
- * Initialize Webhook Receiver, Inbound Sender, and Mentions tabs with shared bucket state.
+ * Initialize the Receive, Send and Mentions pages with shared bucket state.
+ *
+ * @returns {{ onPageOpen: (pageId: string) => void }} Tell it which page is open, so that it polls as often as needed.
  */
 export function initWebhookLab() {
 	purgeLegacySecretStorage();
@@ -194,18 +199,24 @@ export function initWebhookLab() {
 	initInboundSenderTab();
 	initMentionsTab(sharedState);
 
-	const receiverPanel = document.getElementById("webhook-receiver-tab");
-	const mentionsPanel = document.getElementById("mentions-tab");
+	sharedState.subscribe(() => setRequestCount(sharedState.requestsCache.length));
 
+	let isShowing = false;
+	let lastFetch = Date.now();
 	sharedState.fetchRequests({ showLoading: true });
 	setInterval(() => {
-		if (sharedState.paused) return;
-		const receiverActive = receiverPanel && !receiverPanel.hidden;
-		const mentionsActive = mentionsPanel && !mentionsPanel.hidden;
-		if (receiverActive || mentionsActive) {
-			sharedState.fetchRequests();
-		}
+		if (sharedState.paused || document.hidden) return;
+		if (!isShowing && Date.now() - lastFetch < COUNT_INTERVAL_MS) return;
+		lastFetch = Date.now();
+		sharedState.fetchRequests();
 	}, POLL_INTERVAL_MS);
+
+	return {
+		onPageOpen(pageId) {
+			isShowing = pageId === "receive" || pageId === "mentions";
+			if (isShowing && !sharedState.paused) sharedState.fetchRequests();
+		},
+	};
 }
 
 /**
@@ -253,12 +264,12 @@ function initReceiverTab(sharedState) {
 	function updateSecretHint() {
 		if (!cfgSecret) return;
 		if (serverHasSecret) {
-			cfgSecret.placeholder = "Secret is set on server (enter new value to replace)";
+			cfgSecret.placeholder = "Set. Type a new one to replace it.";
 			if (cfgSecretHint) {
-				cfgSecretHint.textContent = "Secret is set on server (kept in memory only when edited).";
+				cfgSecretHint.textContent = "A secret is set.";
 			}
 		} else {
-			cfgSecret.placeholder = "Optional HMAC-SHA256 secret";
+			cfgSecret.placeholder = "";
 			if (cfgSecretHint) {
 				cfgSecretHint.textContent = "";
 			}
@@ -275,18 +286,15 @@ function initReceiverTab(sharedState) {
 		updateSecretHint();
 	}
 
-	/**
-	 * Map signature verdict to a badge CSS class.
-	 *
-	 * @param {string} sig Verdict string.
-	 * @returns {string} CSS class name.
-	 */
-	function sigBadgeClass(sig) {
-		if (sig === "valid") return "wh-badge-valid";
-		if (sig === "invalid") return "wh-badge-invalid";
-		if (sig === "missing") return "wh-badge-warn";
-		return "badge-subtle";
-	}
+	/** What each signature verdict means: `[words, CSS class]`. */
+	const SIGNATURE = {
+		valid: ["Signature valid", "good"],
+		invalid: ["Signature doesn't match", "bad"],
+		missing: ["Signature missing", "bad"],
+		"not-checked": ["Signature not checked", ""],
+	};
+	/** The words and class for one request's signature. */
+	const signatureOf = (req) => SIGNATURE[req.verdict?.signature] || SIGNATURE["not-checked"];
 
 	/**
 	 * Render the detail panel for the currently selected request.
@@ -295,12 +303,7 @@ function initReceiverTab(sharedState) {
 	 */
 	function renderDetail(req) {
 		if (!req) {
-			reqDetailEl.innerHTML = `
-				<div class="empty-state">
-					<p>Select a request</p>
-					<small>Click or press Enter on any captured request to view its verdict, headers, and body.</small>
-				</div>
-			`;
+			reqDetailEl.innerHTML = "";
 			return;
 		}
 
@@ -308,29 +311,25 @@ function initReceiverTab(sharedState) {
 			? JSON.stringify(req.parsedJson, null, 2)
 			: (req.rawBody || "(empty body)");
 
+		const [signature, signatureClass] = signatureOf(req);
+		const key = req.verdict?.idempotencyKey;
+		const copies = sharedState.duplicates.find((d) => d.key === key && d.duplicate)?.count;
+		const skew = req.verdict?.timestampSkewMs;
+		const facts = [
+			`<strong class="${signatureClass}">${esc(signature)}</strong>${signatureClass ? "" : ": no signing secret was set when it arrived"}`,
+			key ? `Idempotency key <code>${esc(key)}</code>${copies ? `, <strong class="bad">arrived ${esc(copies)} times</strong>` : ""}` : "",
+			typeof skew === "number" ? `Sender's clock differs by ${esc(skew)} ms` : "",
+			req.verdict?.testMode ? "Marked as a test request" : "",
+			req.oversized ? `<strong class="bad">Too large (413)</strong>: ${esc(req.bodyBytes)} bytes` : "",
+		];
 		reqDetailEl.innerHTML = `
-			<div class="wh-detail-section">
-				<h4>Verdict &amp; Metadata</h4>
-				<div class="wh-req-badges">
-					<span class="badge ${sigBadgeClass(req.verdict?.signature)}">sig: ${esc(req.verdict?.signature || "not-checked")}</span>
-					<span class="badge badge-subtle">skew: ${req.verdict?.timestampSkewMs ?? "n/a"} ms</span>
-					<span class="badge badge-subtle">test: ${req.verdict?.testMode ? "true" : "false"}</span>
-					${req.verdict?.idempotencyKey ? `<span class="badge badge-accent">key: ${esc(req.verdict.idempotencyKey)}</span>` : ""}
-					${req.oversized ? `<span class="badge wh-badge-invalid">413 OVERSIZED (${esc(req.bodyBytes)} B)</span>` : ""}
-				</div>
-			</div>
-			<div class="wh-detail-section">
-				<h4>Request</h4>
-				<pre class="wh-pre">${esc(req.method)} ${esc(req.path)} (${esc(req.bodyBytes)} bytes)\nTime: ${esc(req.time)}\nQuery: ${esc(JSON.stringify(req.query || {}))}</pre>
-			</div>
-			<div class="wh-detail-section">
-				<h4>Headers</h4>
-				<pre class="wh-pre">${esc(JSON.stringify(req.headers || {}, null, 2))}</pre>
-			</div>
-			<div class="wh-detail-section">
-				<h4>Body ${req.parsedJson !== null ? "(Pretty JSON)" : "(Raw)"}</h4>
-				<pre class="wh-pre">${esc(prettyBody)}</pre>
-			</div>
+			<ul class="verdict">${facts.filter(Boolean).map((fact) => `<li>${fact}</li>`).join("")}</ul>
+			<h3>Body${req.parsedJson !== null ? "" : " (not JSON)"}</h3>
+			<pre class="tall">${esc(prettyBody)}</pre>
+			<h3>Request</h3>
+			<pre>${esc(req.method)} ${esc(req.path)} (${esc(req.bodyBytes)} bytes)\nTime: ${esc(req.time)}\nQuery: ${esc(JSON.stringify(req.query || {}))}</pre>
+			<h3>Headers</h3>
+			<pre class="tall">${esc(JSON.stringify(req.headers || {}, null, 2))}</pre>
 		`;
 	}
 
@@ -348,11 +347,7 @@ function initReceiverTab(sharedState) {
 		dupBox.hidden = false;
 		dupList.innerHTML = duplicates
 			.map((d) => `
-				<span class="wh-dup-chip ${d.duplicate ? "is-duplicate" : ""}">
-					<code>${esc(d.key)}</code>
-					<span>&times;${esc(d.count)}</span>
-					<strong>${d.duplicate ? "DUPLICATE" : "ONCE"}</strong>
-				</span>
+				<span class="tag"><code>${esc(d.key)}</code> &times;${esc(d.count)} <strong class="${d.duplicate ? "bad" : ""}">${d.duplicate ? "Duplicate" : "Once"}</strong></span>
 			`)
 			.join("");
 	}
@@ -364,12 +359,7 @@ function initReceiverTab(sharedState) {
 		const requestsCache = sharedState.requestsCache;
 		reqCountBadge.textContent = String(requestsCache.length);
 		if (!requestsCache.length) {
-			reqListEl.innerHTML = `
-				<div class="empty-state">
-					<p>No webhook requests captured yet.</p>
-					<small>Send a request to the capture URL above to inspect headers, body, and HMAC verdict.</small>
-				</div>
-			`;
+			reqListEl.innerHTML = '<p class="empty">No requests yet. Send one to the capture URL and it shows here.</p>';
 			renderDetail(null);
 			return;
 		}
@@ -378,6 +368,8 @@ function initReceiverTab(sharedState) {
 			selectedId = requestsCache[0].id;
 		}
 
+		// a refresh replaces the list: keep the keyboard where it was
+		const focusedId = reqListEl.contains(document.activeElement) ? document.activeElement.dataset.reqId : null;
 		reqListEl.innerHTML = requestsCache
 			.map((r) => {
 				const isSel = r.id === selectedId;
@@ -391,15 +383,10 @@ function initReceiverTab(sharedState) {
 						tabindex="${isSel ? "0" : "-1"}"
 						data-req-id="${esc(r.id)}"
 					>
-						<div class="wh-req-item-top">
-							<strong>${esc(r.method)} ${esc(r.path)}</strong>
-							<small class="text-muted">${esc(timeStr)}</small>
-						</div>
-						<div class="wh-req-badges">
-							<span class="badge ${sigBadgeClass(r.verdict?.signature)}">${esc(r.verdict?.signature || "not-checked")}</span>
-							${r.verdict?.testMode ? '<span class="badge badge-accent">TEST</span>' : ""}
-							${r.oversized ? '<span class="badge wh-badge-invalid">413</span>' : ""}
-						</div>
+						<strong>${esc(r.method)}</strong>
+						<span class="wh-req-path">${esc(r.path)}</span>
+						<time>${esc(timeStr)}</time>
+						<small class="${signatureOf(r)[1]}">${esc(signatureOf(r)[0])}${r.verdict?.testMode ? ", test" : ""}${r.oversized ? ", too large" : ""}</small>
 					</button>
 				`;
 			})
@@ -410,6 +397,7 @@ function initReceiverTab(sharedState) {
 				selectedId = btn.dataset.reqId;
 				renderRequests();
 			});
+			if (btn.dataset.reqId === focusedId) btn.focus({ preventScroll: true });
 		}
 
 		const selectedReq = requestsCache.find((r) => r.id === selectedId) || null;
@@ -439,7 +427,7 @@ function initReceiverTab(sharedState) {
 
 	copyUrlBtn?.addEventListener("click", async () => {
 		await copyText(captureUrlInput.value);
-		urlFeedback.textContent = "Capture URL copied to clipboard.";
+		urlFeedback.textContent = "Copied.";
 	});
 
 	newBucketBtn?.addEventListener("click", () => {
@@ -451,7 +439,7 @@ function initReceiverTab(sharedState) {
 		sharedState.setBucketId(nextId);
 		loadConfig();
 		sharedState.fetchRequests({ showLoading: true });
-		urlFeedback.textContent = `Created new bucket: ${nextId}`;
+		urlFeedback.textContent = "This is a new, empty bucket. Requests to the old URL don't show here.";
 	});
 
 	cfgSecret?.addEventListener("input", () => {
@@ -487,7 +475,7 @@ function initReceiverTab(sharedState) {
 	});
 
 	saveCfgBtn?.addEventListener("click", async () => {
-		cfgFeedback.textContent = "Saving config...";
+		cfgFeedback.textContent = "Saving…";
 		const payload = {
 			bucket: sharedState.bucketId,
 			replyStatus: Number(cfgStatus.value) || 200,
@@ -511,15 +499,15 @@ function initReceiverTab(sharedState) {
 			serverHasSecret = Boolean(data.config.hasSecret);
 			secretEdited = false;
 			updateSecretHint();
-			cfgFeedback.textContent = `Config saved (status ${data.config.replyStatus}, fail_next ${data.config.failNext}, drop_next ${data.config.dropNext}).`;
+			cfgFeedback.textContent = `Saved. This URL answers ${data.config.replyStatus}. Next to fail: ${data.config.failNext}. Next to drop: ${data.config.dropNext}.`;
 		} catch (err) {
-			cfgFeedback.textContent = `Save failed: ${err.message}`;
+			cfgFeedback.textContent = `Not saved: ${err.message}`;
 		}
 	});
 
 	togglePollBtn?.addEventListener("click", () => {
 		const paused = sharedState.togglePaused();
-		reqsStatus.textContent = paused ? "Polling paused." : "Polling resumed.";
+		reqsStatus.textContent = paused ? "Paused. New requests are still captured." : "New requests show by themselves again.";
 	});
 
 	refreshReqsBtn?.addEventListener("click", () => sharedState.fetchRequests({ showLoading: true }));
@@ -528,9 +516,9 @@ function initReceiverTab(sharedState) {
 		try {
 			selectedId = null;
 			await sharedState.clearRequests();
-			reqsStatus.textContent = "Bucket cleared.";
+			reqsStatus.textContent = "Cleared.";
 		} catch (err) {
-			reqsStatus.textContent = `Clear failed: ${err.message}`;
+			reqsStatus.textContent = `Not cleared: ${err.message}`;
 		}
 	});
 
@@ -540,7 +528,7 @@ function initReceiverTab(sharedState) {
 			togglePollBtn.textContent = sharedState.paused ? "Resume" : "Pause";
 		}
 		if (sharedState.loading && sharedState.requestsCache.length === 0) {
-			reqsStatus.textContent = "Loading captured requests...";
+			reqsStatus.textContent = "Loading requests…";
 		} else if (sharedState.errorMessage) {
 			reqsStatus.textContent = `Error loading requests: ${sharedState.errorMessage}`;
 		} else if (reqsStatus.textContent.startsWith("Loading") || reqsStatus.textContent.startsWith("Error")) {
@@ -585,23 +573,16 @@ function initInboundSenderTab() {
 	function renderResponses() {
 		respCountBadge.textContent = String(responseHistory.length);
 		if (!responseHistory.length) {
-			responsesEl.innerHTML = `
-				<div class="empty-state">
-					<p>No requests sent yet.</p>
-					<small>Configure the target URL and click Send Webhook.</small>
-				</div>
-			`;
+			responsesEl.innerHTML = '<p class="empty">Nothing sent yet. The answers show here.</p>';
 			return;
 		}
 
 		responsesEl.innerHTML = responseHistory
 			.map((r) => `
-				<div class="wh-resp-card">
-					<div class="wh-req-item-top">
-						<span class="badge ${r.ok ? "wh-badge-valid" : "wh-badge-invalid"}">HTTP ${esc(r.status)}</span>
-						<small class="text-muted">${esc(r.durationMs)} ms &bull; deliveryId: <code>${esc(r.deliveryId || "none")}</code></small>
-					</div>
-					<pre class="wh-pre wh-mt-sm">${esc(r.body || r.error || "(empty response)")}</pre>
+				<div class="log-item">
+					<div class="log-item-head"><strong class="${r.ok ? "good" : "bad"}">${esc(r.status)}</strong><span>${esc(r.durationMs)} ms</span></div>
+					<p class="log-id">Key <code>${esc(r.deliveryId || "none")}</code></p>
+					<pre>${esc(r.body || r.error || "(empty response)")}</pre>
 				</div>
 			`)
 			.join("");
@@ -655,7 +636,7 @@ function initInboundSenderTab() {
 	copyCurlBtn?.addEventListener("click", async () => {
 		await updateCurlPreview();
 		await copyText(curlPreview.textContent);
-		feedbackEl.textContent = "curl command copied to clipboard.";
+		feedbackEl.textContent = "The curl command is copied.";
 	});
 
 	clearRespBtn?.addEventListener("click", () => {
@@ -666,14 +647,16 @@ function initInboundSenderTab() {
 	sendBtn.addEventListener("click", async () => {
 		const url = urlInput.value.trim();
 		if (!url) {
-			feedbackEl.textContent = "Inbound URL is required.";
+			feedbackEl.textContent = "Not sent. Enter the inbound URL.";
+			urlInput.focus();
 			return;
 		}
 		let parsedPayload;
 		try {
 			parsedPayload = JSON.parse(payloadInput.value);
 		} catch (err) {
-			feedbackEl.textContent = `Invalid JSON payload: ${err.message}`;
+			feedbackEl.textContent = `Not sent. The payload is not valid JSON: ${err.message}`;
+			payloadInput.focus();
 			return;
 		}
 
@@ -682,7 +665,7 @@ function initInboundSenderTab() {
 		const baseId = deliveryIdInput.value.trim() || generateBucketId();
 
 		sendBtn.disabled = true;
-		feedbackEl.textContent = `Sending ${count} request(s)...`;
+		feedbackEl.textContent = `Sending ${count}…`;
 
 		try {
 			for (let i = 0; i < count; i++) {
@@ -718,9 +701,9 @@ function initInboundSenderTab() {
 				}
 				renderResponses();
 			}
-			feedbackEl.textContent = `Completed ${count} request(s).`;
+			feedbackEl.textContent = `Done. ${count} sent.`;
 		} catch (err) {
-			feedbackEl.textContent = `Send error: ${err.message}`;
+			feedbackEl.textContent = `Stopped: ${err.message}`;
 		} finally {
 			sendBtn.disabled = false;
 		}
@@ -769,6 +752,9 @@ function saveBucketFieldMap(bucketId, fieldMap) {
 	}
 }
 
+/** Columns of the Mentions table. */
+const MENTION_COLUMNS = ["Person", "ID", "Mentions", "Latest", "Types", "Platform", "Link"];
+
 /**
  * Format an ISO or date-like timestamp string for display in the Mentions table.
  *
@@ -807,7 +793,7 @@ function createEl(tag, className = "", text = "") {
 function createSafeLinkEl(rawUrl, label = "View") {
 	const safe = safeHttpUrl(rawUrl);
 	if (!safe) {
-		return createEl("span", "text-muted", "—");
+		return createEl("span", "hint", "—");
 	}
 	const a = document.createElement("a");
 	a.href = safe;
@@ -828,6 +814,8 @@ function createSafeLinkEl(rawUrl, label = "View") {
  */
 function syncSelectOptions(selectEl, defaultLabel, values) {
 	if (!selectEl) return;
+	const shown = [...selectEl.options].slice(1).map((opt) => opt.value);
+	if (shown.join("\n") === values.join("\n")) return; // a refresh must not close an open list
 	const current = selectEl.value;
 	const frag = document.createDocumentFragment();
 	const allOpt = document.createElement("option");
@@ -931,28 +919,11 @@ function initMentionsTab(sharedState) {
 	 * @returns {HTMLElement} Empty state element.
 	 */
 	function buildEmptyState(captureUrl, hasRawRequests) {
-		const box = createEl("div", "mnt-empty");
 		if (hasRawRequests) {
-			box.appendChild(createEl("p", "", "No matching mentions found."));
-			box.appendChild(
-				createEl(
-					"small",
-					"",
-					"Try clearing filters, enabling \"Include test requests\", or adjusting Field names.",
-				),
-			);
-			return box;
+			return createEl("p", "empty", "No mention matches. Clear the filters, include test requests, or check Field names below.");
 		}
-		box.appendChild(createEl("p", "", "No social mentions captured yet."));
-		box.appendChild(
-			createEl(
-				"small",
-				"",
-				"Expected MSuite Social Mention snapshot JSON (platform, interaction_type, username, sender_id, text, permalink, mentioned_at, dedupe_key). To send one, set the Social Mention automation's Send Webhook step to this URL:",
-			),
-		);
-		box.appendChild(document.createElement("br"));
-		box.appendChild(createEl("code", "", captureUrl));
+		const box = createEl("p", "empty", "No mentions yet. Point the Send Webhook step of the Social Mention automation at ");
+		box.append(createEl("code", "", captureUrl), ". It sends platform, interaction_type, username, sender_id, text, permalink, mentioned_at and dedupe_key.");
 		return box;
 	}
 
@@ -976,19 +947,19 @@ function initMentionsTab(sharedState) {
 
 		if (limitNoteEl) {
 			limitNoteEl.textContent = sharedState.maxRequestsPerBucket
-				? ` Showing the latest ${sharedState.maxRequestsPerBucket} requests; older ones are dropped.`
+				? ` It keeps the latest ${sharedState.maxRequestsPerBucket} requests.`
 				: "";
 		}
 
 		if (sharedState.loading && sharedState.requestsCache.length === 0) {
-			statusEl.textContent = "Loading mentions...";
-			tableWrap.replaceChildren(createEl("div", "mnt-empty", "Loading captured requests..."));
+			statusEl.textContent = "Loading mentions…";
+			tableWrap.replaceChildren();
 			return;
 		}
 
 		if (sharedState.errorMessage && sharedState.requestsCache.length === 0) {
 			statusEl.textContent = `Error loading requests: ${sharedState.errorMessage}`;
-			tableWrap.replaceChildren(createEl("div", "mnt-empty", `Failed to load: ${sharedState.errorMessage}`));
+			tableWrap.replaceChildren();
 			return;
 		}
 
@@ -1039,11 +1010,15 @@ function initMentionsTab(sharedState) {
 			return;
 		}
 
-		const table = createEl("table", "mnt-table");
+		// a refresh replaces the table: keep the keyboard where it was
+		const focusedWho = tableWrap.contains(document.activeElement) ? document.activeElement.closest("tr")?.dataset.who : undefined;
+		const table = createEl("table", "stack");
 		const thead = document.createElement("thead");
 		const headRow = document.createElement("tr");
-		for (const label of ["User", "ID", "Count", "Last Mentioned", "Types", "Platform", "Latest Link"]) {
-			headRow.appendChild(createEl("th", "", label));
+		for (const label of MENTION_COLUMNS) {
+			const th = createEl("th", "", label);
+			th.scope = "col";
+			headRow.appendChild(th);
 		}
 		thead.appendChild(headRow);
 		table.appendChild(thead);
@@ -1054,6 +1029,7 @@ function initMentionsTab(sharedState) {
 			const isExpanded = expandedUsers.has(group.who);
 			const row = createEl("tr", "mnt-group-row");
 			row.tabIndex = 0;
+			row.dataset.who = group.who;
 			row.setAttribute("aria-expanded", String(isExpanded));
 
 			const toggleRow = () => {
@@ -1067,6 +1043,7 @@ function initMentionsTab(sharedState) {
 
 			row.addEventListener("click", toggleRow);
 			row.addEventListener("keydown", (event) => {
+				if (event.target !== row) return; // Enter on the link opens the link
 				if (event.key === "Enter" || event.key === " ") {
 					event.preventDefault();
 					toggleRow();
@@ -1075,7 +1052,7 @@ function initMentionsTab(sharedState) {
 
 			const userTd = document.createElement("td");
 			const expandSpan = createEl("span", "mnt-expand-cell");
-			expandSpan.appendChild(createEl("span", "mnt-caret", isExpanded ? "▾" : "▸"));
+			expandSpan.appendChild(createEl("span", "mnt-caret"));
 			expandSpan.appendChild(createEl("span", "", group.who));
 			userTd.appendChild(expandSpan);
 			row.appendChild(userTd);
@@ -1093,6 +1070,7 @@ function initMentionsTab(sharedState) {
 			linkTd.appendChild(createSafeLinkEl(group.latest?.link || "", "Open"));
 			row.appendChild(linkTd);
 
+			[...row.cells].forEach((cell, i) => (cell.dataset.label = MENTION_COLUMNS[i]));
 			tbody.appendChild(row);
 
 			if (isExpanded) {
@@ -1104,9 +1082,9 @@ function initMentionsTab(sharedState) {
 				for (const m of group.mentions) {
 					const item = createEl("li", "mnt-mention-item");
 					const meta = createEl("div", "mnt-mention-meta");
-					meta.appendChild(createEl("span", "badge badge-subtle", m.type || "mention"));
-					if (m.platform) meta.appendChild(createEl("span", "badge badge-subtle", m.platform));
-					if (m.isTest) meta.appendChild(createEl("span", "badge badge-accent", "TEST"));
+					meta.appendChild(createEl("span", "tag", m.type || "mention"));
+					if (m.platform) meta.appendChild(createEl("span", "tag", m.platform));
+					if (m.isTest) meta.appendChild(createEl("span", "tag", "Test"));
 					meta.appendChild(createEl("span", "", formatMentionTime(m.at)));
 					if (m.link) {
 						meta.appendChild(createSafeLinkEl(m.link, "Open link"));
@@ -1124,16 +1102,19 @@ function initMentionsTab(sharedState) {
 
 		table.appendChild(tbody);
 		tableWrap.replaceChildren(table);
+		if (focusedWho !== undefined) {
+			[...tbody.rows].find((row) => row.dataset.who === focusedWho)?.focus({ preventScroll: true });
+		}
 	}
 
 	copyUrlBtn?.addEventListener("click", async () => {
 		await copyText(captureUrlInput.value);
-		statusEl.textContent = "Capture URL copied to clipboard.";
+		statusEl.textContent = "Copied.";
 	});
 
 	togglePollBtn?.addEventListener("click", () => {
 		const paused = sharedState.togglePaused();
-		statusEl.textContent = paused ? "Polling paused." : "Polling resumed.";
+		statusEl.textContent = paused ? "Paused. New requests are still captured." : "New mentions show by themselves again.";
 	});
 
 	refreshBtn?.addEventListener("click", () => sharedState.fetchRequests({ showLoading: true }));
@@ -1149,12 +1130,11 @@ function initMentionsTab(sharedState) {
 		a.click();
 		document.body.removeChild(a);
 		URL.revokeObjectURL(url);
-		statusEl.textContent = `Downloaded CSV (${currentGroups.length} user group(s)).`;
+		statusEl.textContent = `Downloaded. People in the file: ${currentGroups.length}.`;
 	});
 
 	for (const el of [searchInput, filterTypeSelect, filterPlatformSelect, sortSelect, includeTestCheckbox]) {
-		el?.addEventListener("input", render);
-		el?.addEventListener("change", render);
+		el?.addEventListener("input", render); // selects and checkboxes fire it too
 	}
 
 	saveMapBtn?.addEventListener("click", () => {
@@ -1167,7 +1147,7 @@ function initMentionsTab(sharedState) {
 		fieldMap = next;
 		saveBucketFieldMap(activeBucketId, fieldMap);
 		render();
-		statusEl.textContent = "Field map applied and saved for this bucket.";
+		statusEl.textContent = "Field names saved for this bucket.";
 	});
 
 	resetMapBtn?.addEventListener("click", () => {
@@ -1175,7 +1155,7 @@ function initMentionsTab(sharedState) {
 		saveBucketFieldMap(activeBucketId, fieldMap);
 		renderFieldMapInputs();
 		render();
-		statusEl.textContent = "Field map reset to defaults.";
+		statusEl.textContent = "Field names are back to the defaults.";
 	});
 
 	renderFieldMapInputs();

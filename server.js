@@ -2,12 +2,13 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { HERE, handleOtp, practiceConfig, readConfig } from "./otp_login_check/server.js";
 import { dispatchApiRoute } from "./routes.js";
 import { dispatchWebhookRoute, MAX_BODY_BYTES as WEBHOOK_MAX_BODY_BYTES } from "./webhook.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, "public");
-const PORT = Number(process.env.PORT) || 4321;
+const DEFAULT_PORT = 4321;
 const MAX_BODY_BYTES = 1024 * 1024;
 
 const MIME_TYPES = {
@@ -185,10 +186,69 @@ export async function handleRequest(req, res) {
 	sendJson(res, 405, { error: "Method not allowed" });
 }
 
+/**
+ * Create the local lab: every tool, and the OTP codes routes, which the hosted copies don't have.
+ *
+ * @param {object} otpConfig Settings from `otpSettings`.
+ * @returns {http.Server} Server that is not listening yet.
+ */
+export function createLabServer(otpConfig) {
+	return http.createServer(async (req, res) => {
+		try {
+			if (req.url.startsWith("/api/otp/")) {
+				const { status, body } = await handleOtp(otpConfig, req);
+				res.setHeader("Cache-Control", "no-store");
+				sendJson(res, status, body);
+				return;
+			}
+			// a page in a frame of another site could trick a person into sending a code
+			if (/^\/otp\.html(\?|$)/i.test(req.url)) res.setHeader("X-Frame-Options", "DENY");
+			await handleRequest(req, res);
+		} catch {
+			// for example a Host header that is not a host: refuse it, and keep the lab running
+			if (res.headersSent) res.destroy();
+			else sendJson(res, 400, { error: "Bad request" });
+		}
+	});
+}
+
+/**
+ * Read from the command line which codes the OTP page sends, and where the lab listens.
+ *
+ * @param {string[]} args Arguments. `--real-codes` sends real messages, with the settings in otp_login_check/.env.
+ * @param {Record<string, string | undefined>} env Environment.
+ * @returns {Promise<{ config: object, port: number, host?: string }>} No host means every network of this computer.
+ */
+export async function otpSettings(args, env) {
+	if (args.includes("--real-codes")) {
+		const config = readConfig(env);
+		return { config, port: config.port, host: HERE };
+	}
+	return { config: await practiceConfig(), port: Number(env.PORT) || DEFAULT_PORT };
+}
+
+/** Start the lab from the command line. */
+async function main() {
+	const { config, port, host } = await otpSettings(process.argv.slice(2), process.env);
+	const server = createLabServer(config);
+	server.on("error", (err) => {
+		console.error(err.code === "EADDRINUSE" ? `Port ${port} is in use.` : err.message);
+		process.exit(1);
+	});
+	server.listen({ port, host }, () => {
+		console.log(`MSuite Test Lab: http://localhost:${port}`);
+		console.log(
+			config.mode === "real"
+				? `OTP codes: real messages, through ${config.authUrl.host}, to ${config.allowedPhones.size} allowed number(s).`
+				: "OTP codes: practice. Nothing is sent. For real codes: npm run otp",
+		);
+	});
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-	const server = http.createServer(handleRequest);
-	server.listen(PORT, () => {
-		console.log(`Meta CAPI & Dataset Test Site listening on http://localhost:${PORT}`);
+	main().catch((err) => {
+		console.error(err.message);
+		process.exit(1);
 	});
 }
 
