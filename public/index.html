@@ -1,468 +1,116 @@
 <!doctype html>
 <html lang="en">
 <head>
-	<meta charset="utf-8" />
-	<meta name="viewport" content="width=device-width, initial-scale=1" />
-	<title>Meta Pixel &amp; Signal Studio</title>
-	<meta property="og:type" content="website" />
-	<meta property="og:title" content="Meta Pixel &amp; Signal Studio" />
-	<meta property="og:description" content="Professional test lab for Meta Pixel scripts, standard events, custom events, microdata, and form submissions." />
-	<link rel="stylesheet" href="/styles.css" />
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>MSuite Test Lab</title>
+<meta name="description" content="Test the Meta Pixel, Meta audiences, webhooks and sign-in codes." />
+<link rel="stylesheet" href="/styles.css" />
 
-	<!-- ======================================================== -->
-	<!-- META PIXEL BASE SCRIPT                                   -->
-	<!-- Paste your Meta Pixel code snippet here or in the UI box -->
-	<!-- ======================================================== -->
-	<script id="embedded-meta-pixel">
-		/* Paste your Meta Pixel script here if embedding directly */
-	</script>
-	<!-- End Meta Pixel Code -->
+<!-- META PIXEL BASE SCRIPT: paste your Meta Pixel code here, or on the Pixel setup page. -->
+<script id="embedded-meta-pixel">
+/* Paste your Meta Pixel script here if embedding directly */
+</script>
 </head>
 <body>
-	<!-- Top Navigation Header -->
-	<header class="app-header">
-		<div class="header-container">
-			<div class="brand">
-				<div class="brand-logo" aria-hidden="true">
-					<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-						<path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2z"></path>
-						<path d="M12 6v6l4 2"></path>
-					</svg>
-				</div>
-				<div class="brand-text">
-					<h1>Meta Pixel &amp; Signal Studio</h1>
-					<span class="badge badge-subtle">Cloudflare Edge &bull; Conversions &amp; Datasets</span>
-				</div>
-			</div>
+<a class="skip" href="#main-content">Skip to the page</a>
+<div id="sidebar" class="sidebar"><p class="lab-name">MSuite Test Lab</p><nav id="nav" aria-label="Tools"></nav></div>
+<div id="backdrop" class="backdrop"></div>
+<div id="content" class="content">
+<div class="topbar"><button id="menu-button" type="button" class="menu-button" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><span id="page-name"></span></div>
+<p id="strip" class="strip"></p>
+<main id="main-content" tabindex="-1">
+<p id="script-feedback" class="feedback pinned" role="status" aria-live="polite"></p>
+<div id="workspace" class="workspace">
+<div class="pages">
+<section id="setup-tab" class="tab-panel">
+<header class="page-head"><div><h1 tabindex="-1">Pixel setup</h1><p class="lead">Paste your Meta Pixel code once. The events, form and funnel pages then use it.</p></div></header>
+<div class="block">
+<div class="field"><label for="cfg-pixel-script">Meta Pixel code</label><textarea id="cfg-pixel-script" rows="9" spellcheck="false" class="code" aria-describedby="cfg-pixel-script-hint"></textarea><p class="hint" id="cfg-pixel-script-hint">Saved in this browser. You can also put it in the head of <code>public/index.html</code>.</p></div>
+<div class="actions"><button id="btn-apply-script" type="button" class="primary">Apply and run</button><button id="btn-sample-script" type="button">Use demo code</button><button id="btn-clear-script" type="button">Clear</button></div>
+</div>
+<section class="block"><h2>Status</h2>
+<dl class="facts"><div><dt>Pixel</dt><dd id="pixel-status-pill">Not detected</dd></div><div><dt><code>_fbp</code> cookie</dt><dd id="fbp-status-pill">None</dd></div><div><dt><code>_fbc</code> cookie</dt><dd id="fbc-status-pill">None</dd></div></dl>
+</section>
+</section>
 
-			<div class="status-bar">
-				<div id="pixel-status-pill" class="status-pill status-muted">
-					<span class="dot"></span>
-					<span class="label">Pixel: Not Detected</span>
-				</div>
-				<div id="fbp-status-pill" class="status-pill status-muted">
-					<span class="label">_fbp: none</span>
-				</div>
-				<div id="fbc-status-pill" class="status-pill status-muted">
-					<span class="label">_fbc: none</span>
-				</div>
-			</div>
-		</div>
-	</header>
+<section id="events-tab" class="tab-panel" hidden>
+<header class="page-head"><div><h1 tabindex="-1">Events</h1><p class="lead">Send any of the 18 standard events, or your own.</p></div><div class="actions"><button id="btn-fire-all" type="button">Send all 18</button></div></header>
+<section class="block"><h2>Standard events</h2>
+<div class="chips category-filters" role="group" aria-label="Show">
+<button class="chip" data-filter="all" type="button" aria-pressed="true">All 18</button>
+<button class="chip" data-filter="ecommerce" type="button" aria-pressed="false">E-commerce</button>
+<button class="chip" data-filter="leads" type="button" aria-pressed="false">Leads and growth</button>
+<button class="chip" data-filter="discovery" type="button" aria-pressed="false">Discovery</button>
+</div>
+<ul id="standard-events-grid" class="event-rows"></ul>
+</section>
+<section class="block"><div class="block-head"><h2>Edit before sending</h2><button id="btn-fire-custom" type="button" class="link">Try a custom event</button></div>
+<div class="fields">
+<div class="field"><label for="editor-event-name">Event name</label><input id="editor-event-name" type="text" value="Purchase" /></div>
+<div class="field"><label for="editor-event-kind">Kind</label><select id="editor-event-kind" ><option value="standard">Standard (track)</option><option value="custom">Custom (trackCustom)</option></select></div>
+<div class="field"><label for="editor-event-id">Event ID</label><input id="editor-event-id" type="text" aria-describedby="editor-event-id-hint" /><p class="hint" id="editor-event-id-hint">Made for you if empty.</p></div>
+</div>
+<div class="field"><label for="editor-custom-data">Custom data (JSON)</label><textarea id="editor-custom-data" rows="6" spellcheck="false" class="code"></textarea></div>
+<p class="fill">Fill in from: <button type="button" class="link" data-preset="purchase">Purchase</button> <button type="button" class="link" data-preset="lead">Lead</button> <button type="button" class="link" data-preset="view">ViewContent</button></p>
+<div class="actions"><button id="btn-fire-editor" type="button" class="primary">Send event</button></div>
+</section>
+</section>
 
-	<div class="app-container">
-		<!-- Integration Card (Script Editor) -->
-		<section class="card script-section" aria-label="Meta Pixel Script Integration">
-			<div class="card-header">
-				<div class="card-title-group">
-					<div class="title-with-badge">
-						<h2>Meta Pixel Code Snippet</h2>
-						<span class="badge badge-accent">Client-Side Script</span>
-					</div>
-					<p class="card-subtitle">
-						Paste your official Meta Pixel snippet below (or embed inside <code>&lt;head&gt;</code> in <code>index.html</code>). No manual Pixel ID or API Token inputs needed.
-					</p>
-				</div>
-				<div class="card-header-actions">
-					<button id="btn-sample-script" class="btn btn-outline btn-sm" type="button">
-						<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path><rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect></svg>
-						Demo Template
-					</button>
-					<button id="btn-clear-script" class="btn btn-ghost btn-sm" type="button">Clear</button>
-				</div>
-			</div>
+<section id="form-tab" class="tab-panel" hidden>
+<header class="page-head"><div><h1 tabindex="-1">Lead form</h1><p class="lead">Submit a real form and send Meta the event that goes with it.</p></div></header>
+<form id="lead-test-form">
+<section class="block"><h2>Person</h2><div class="fields">
+<div class="field"><label for="lead-first-name">First name</label><input id="lead-first-name" name="first_name" type="text" autocomplete="given-name" /></div>
+<div class="field"><label for="lead-last-name">Last name</label><input id="lead-last-name" name="last_name" type="text" autocomplete="family-name" /></div>
+<div class="field"><label for="lead-email">Email</label><input id="lead-email" name="email" type="email" autocomplete="email" /></div>
+<div class="field"><label for="lead-phone">Phone</label><input id="lead-phone" name="phone" type="tel" autocomplete="tel" /></div>
+</div></section>
+<section class="block"><h2>Location and details</h2><div class="fields">
+<div class="field"><label for="lead-city">City</label><input id="lead-city" name="city" type="text" autocomplete="address-level2" /></div>
+<div class="field"><label for="lead-state">State</label><input id="lead-state" name="state" type="text" autocomplete="address-level1" /></div>
+<div class="field"><label for="lead-zip">Postcode</label><input id="lead-zip" name="zip" type="text" autocomplete="postal-code" /></div>
+<div class="field"><label for="lead-country">Country</label><input id="lead-country" name="country" type="text" maxlength="2" autocomplete="country" aria-describedby="lead-country-hint" /><p class="hint" id="lead-country-hint">Two letters, such as IN.</p></div>
+<div class="field"><label for="lead-gender">Gender</label><select id="lead-gender" name="gender"><option value="">Not set</option><option value="m">Male</option><option value="f">Female</option></select></div>
+<div class="field"><label for="lead-dob">Date of birth</label><input id="lead-dob" name="dob" type="text" inputmode="numeric" aria-describedby="lead-dob-hint" /><p class="hint" id="lead-dob-hint">As YYYYMMDD.</p></div>
+<div class="field"><label for="lead-external-id">External ID</label><input id="lead-external-id" name="external_id" type="text" /></div>
+</div></section>
+<section class="block"><h2>Event</h2><div class="fields">
+<div class="field"><label for="lead-event">Event</label><select id="lead-event" name="form_event_name"><option value="Lead">Lead</option><option value="CompleteRegistration">CompleteRegistration</option><option value="SubmitApplication">SubmitApplication</option><option value="Contact">Contact</option><option value="Schedule">Schedule</option><option value="Subscribe">Subscribe</option></select></div>
+<div class="field"><label for="lead-value">Value</label><input id="lead-value" name="value" type="number" step="0.01" value="25.00" /></div>
+<div class="field"><label for="lead-currency">Currency</label><input id="lead-currency" name="currency" type="text" maxlength="3" value="USD" /></div>
+</div>
+<div class="field"><label for="lead-notes">Notes</label><textarea id="lead-notes" name="notes" rows="2"></textarea></div>
+<div class="actions"><button class="primary" type="submit">Submit form</button><button id="btn-sync-user-data" type="button">Use as matching data</button><button id="btn-reset-form" type="reset">Reset</button></div>
+<p class="hint">Matching data goes to the pixel with <code>fbq('init')</code>, for Advanced Matching.</p>
+</section>
+</form>
+</section>
 
-			<div class="code-editor-wrapper">
-				<div class="editor-header">
-					<span class="editor-lang">HTML &bull; &lt;script&gt;</span>
-					<span id="editor-char-count" class="editor-info">Ready to execute</span>
-				</div>
-				<textarea
-					id="cfg-pixel-script"
-					class="code-textarea"
-					rows="4"
-					placeholder="<!-- Meta Pixel Code -->&#10;<script>&#10;!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window, document,'script','https://connect.facebook.net/en_US/fbevents.js');&#10;fbq('init', 'YOUR_PIXEL_ID');&#10;fbq('track', 'PageView');&#10;</script>"
-					spellcheck="false"
-				></textarea>
-			</div>
+<section id="funnel-tab" class="tab-panel" hidden>
+<header class="page-head"><div><h1 tabindex="-1">Shop funnel</h1><p class="lead">Walk one product from search to purchase. Each step sends its event.</p></div></header>
+<section class="block"><h2>Steps</h2><ol class="steps"><li><button data-funnel-event="Search" type="button"><span class="step-number">1</span>Search</button></li><li><button data-funnel-event="ViewContent" type="button"><span class="step-number">2</span>ViewContent</button></li><li><button data-funnel-event="AddToWishlist" type="button"><span class="step-number">3</span>AddToWishlist</button></li><li><button data-funnel-event="AddToCart" type="button"><span class="step-number">4</span>AddToCart</button></li><li><button data-funnel-event="InitiateCheckout" type="button"><span class="step-number">5</span>InitiateCheckout</button></li><li><button data-funnel-event="AddPaymentInfo" type="button"><span class="step-number">6</span>AddPaymentInfo</button></li><li><button data-funnel-event="Purchase" type="button"><span class="step-number">7</span>Purchase</button></li></ol></section>
+<section class="block"><h2>Product</h2><div class="fields">
+<div class="field"><label for="funnel-product-id">Product ID</label><input id="funnel-product-id" type="text" value="SKU-NEO-PRO" /></div>
+<div class="field"><label for="funnel-product-name">Name</label><input id="funnel-product-name" type="text" value="Ultralight Performance Runner" /></div>
+<div class="field"><label for="funnel-category">Category</label><input id="funnel-category" type="text" value="Footwear / Athletics" /></div>
+<div class="field"><label for="funnel-price">Price</label><input id="funnel-price" type="number" step="0.01" value="129.99" /></div>
+<div class="field"><label for="funnel-currency">Currency</label><input id="funnel-currency" type="text" maxlength="3" value="USD" /></div>
+<div class="field"><label for="funnel-qty">Quantity</label><input id="funnel-qty" type="number" min="1" value="1" /></div>
+<div class="field"><label for="funnel-order-id">Order ID</label><input id="funnel-order-id" type="text" aria-describedby="funnel-order-id-hint" /><p class="hint" id="funnel-order-id-hint">For Purchase. Made for you if empty.</p></div>
+</div></section>
+<section class="block"><h2>Product data on this page</h2><p class="hint above">Meta's catalog crawler reads this Schema.org markup. It follows the fields above.</p>
+<div class="product" itemscope itemtype="https://schema.org/Product">
+<meta itemprop="productID" id="md-id" content="SKU-NEO-PRO" />
+<strong itemprop="name" id="md-name">Ultralight Performance Runner</strong>
+<span itemprop="category" id="md-category">Footwear / Athletics</span>
+<span itemprop="offers" itemscope itemtype="https://schema.org/Offer"><span itemprop="priceCurrency" id="md-currency">USD</span> <span itemprop="price" id="md-price">129.99</span><link itemprop="availability" href="https://schema.org/InStock" />, in stock</span>
+</div></section>
+</section>
 
-			<div class="script-footer">
-				<div class="footer-buttons">
-					<button id="btn-apply-script" class="btn btn-primary" type="button">
-						<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
-						Apply &amp; Run Script
-					</button>
-					<button id="btn-fire-all" class="btn btn-success" type="button">
-						<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
-						Fire All 18 Standard Events
-					</button>
-				</div>
-				<div id="script-feedback" class="feedback-banner" role="status" aria-live="polite"></div>
-			</div>
-		</section>
-
-		<!-- Main Workspace Layout -->
-		<div class="workspace-grid">
-			<!-- Left Column: Tabs & Event Workflows -->
-			<div class="primary-col">
-				<!-- Tab Navigation -->
-				<nav class="nav-tabs" role="tablist" aria-label="Test Modes">
-					<button class="nav-tab is-active" data-tab="events-tab" role="tab" aria-selected="true" type="button">
-						<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>
-						<span>18 Standard Events</span>
-					</button>
-					<button class="nav-tab" data-tab="form-tab" role="tab" aria-selected="false" type="button">
-						<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
-						<span>Lead &amp; Registration Form</span>
-					</button>
-					<button class="nav-tab" data-tab="funnel-tab" role="tab" aria-selected="false" type="button">
-						<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="21" r="1"></circle><circle cx="20" cy="21" r="1"></circle><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"></path></svg>
-						<span>E-Commerce Funnel &amp; Microdata</span>
-					</button>
-					<button class="nav-tab" data-tab="arch-tab" role="tab" aria-selected="false" type="button">
-						<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="7" height="6" rx="1.5"></rect><rect x="15" y="3" width="7" height="6" rx="1.5"></rect><rect x="8.5" y="15" width="7" height="6" rx="1.5"></rect><path d="M5.5 9v3h13V9"></path><path d="M12 12v3"></path></svg>
-						<span>Architecture &amp; Pipeline</span>
-					</button>
-					<button class="nav-tab" data-tab="webhook-receiver-tab" role="tab" aria-selected="false" type="button">
-						<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"></path></svg>
-						<span>Webhook Receiver</span>
-					</button>
-					<button class="nav-tab" data-tab="inbound-sender-tab" role="tab" aria-selected="false" type="button">
-						<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
-						<span>Inbound Sender</span>
-					</button>
-					<button class="nav-tab" data-tab="mentions-tab" role="tab" aria-selected="false" type="button">
-						<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path></svg>
-						<span>Mentions</span>
-					</button>
-					<button class="nav-tab" data-tab="audience-scenarios-tab" role="tab" aria-selected="false" type="button">
-						<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
-						<span>Audience Scenarios</span>
-					</button>
-				</nav>
-
-				<!-- TAB 1: 18 Standard Events & Custom Event Editor -->
-				<section id="events-tab" class="tab-panel is-active">
-					<div class="card">
-						<div class="card-header">
-							<div>
-								<h2>Official Standard Event Catalog</h2>
-								<p class="card-subtitle">Click any event tile to fire it instantly via your Meta Pixel script.</p>
-							</div>
-							<div class="category-filters">
-								<button class="chip is-active" data-filter="all" type="button">All (18)</button>
-								<button class="chip" data-filter="ecommerce" type="button">E-Commerce</button>
-								<button class="chip" data-filter="leads" type="button">Leads &amp; Growth</button>
-								<button class="chip" data-filter="discovery" type="button">Discovery</button>
-							</div>
-						</div>
-						<div id="standard-events-grid" class="events-grid"></div>
-					</div>
-
-					<div class="card editor-card">
-						<div class="card-header">
-							<div>
-								<h2>Event Payload Editor &amp; Custom Events</h2>
-								<p class="card-subtitle">Customize parameters or test custom event triggers (<code>fbq('trackCustom', ...)</code>).</p>
-							</div>
-							<button id="btn-fire-custom" class="btn btn-outline btn-sm" type="button">Switch to Custom Event Mode</button>
-						</div>
-
-						<div class="form-row form-row-3">
-							<div class="form-field">
-								<label for="editor-event-name">Event Name</label>
-								<input id="editor-event-name" type="text" value="Purchase" placeholder="e.g. Purchase or CustomAction" />
-							</div>
-							<div class="form-field">
-								<label for="editor-event-kind">Event Kind</label>
-								<select id="editor-event-kind">
-									<option value="standard">Standard: fbq('track')</option>
-									<option value="custom">Custom: fbq('trackCustom')</option>
-								</select>
-							</div>
-							<div class="form-field">
-								<label for="editor-event-id">Event ID Override <small class="text-muted">(auto-UUID if empty)</small></label>
-								<input id="editor-event-id" type="text" placeholder="Auto-generated unique event_id" />
-							</div>
-						</div>
-
-						<div class="form-field">
-							<div class="field-label-row">
-								<label for="editor-custom-data"><code>custom_data</code> JSON Payload</label>
-								<div class="preset-links">
-									<button type="button" class="text-link" data-preset="purchase">Purchase</button>
-									<button type="button" class="text-link" data-preset="lead">Lead</button>
-									<button type="button" class="text-link" data-preset="view">ViewContent</button>
-								</div>
-							</div>
-							<textarea id="editor-custom-data" class="code-textarea" rows="4" spellcheck="false"></textarea>
-						</div>
-
-						<div class="form-actions">
-							<button id="btn-fire-editor" class="btn btn-primary" type="button">
-								<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
-								Fire Configured Event
-							</button>
-						</div>
-					</div>
-				</section>
-
-				<!-- TAB 2: Form Submission & Advanced Matching -->
-				<section id="form-tab" class="tab-panel" hidden>
-					<div class="card">
-						<div class="card-header">
-							<div>
-								<h2>Lead &amp; Registration Form Simulation</h2>
-								<p class="card-subtitle">
-									Submits via real HTTP <code>POST /api/form-submit</code> and fires the matching Meta event (e.g. <code>Lead</code>). Includes standard semantic field names so Meta Automatic Advanced Matching and the Event Setup Tool detect them naturally.
-								</p>
-							</div>
-							<span class="badge badge-accent">Event Setup Tool Ready</span>
-						</div>
-
-						<form id="lead-test-form" class="lead-form">
-							<!-- Group 1: Personal Details -->
-							<div class="form-group-section">
-								<h3 class="group-title">1. Personal Information</h3>
-								<div class="form-row form-row-2">
-									<div class="form-field">
-										<label>First Name (<code>fn</code>)</label>
-										<input name="first_name" type="text" autocomplete="given-name" placeholder="John" />
-									</div>
-									<div class="form-field">
-										<label>Last Name (<code>ln</code>)</label>
-										<input name="last_name" type="text" autocomplete="family-name" placeholder="Doe" />
-									</div>
-								</div>
-								<div class="form-row form-row-2">
-									<div class="form-field">
-										<label>Email Address (<code>em</code>)</label>
-										<input name="email" type="email" autocomplete="email" placeholder="john.doe@example.com" />
-									</div>
-									<div class="form-field">
-										<label>Phone Number (<code>ph</code>)</label>
-										<input name="phone" type="tel" autocomplete="tel" placeholder="+14155550100" />
-									</div>
-								</div>
-							</div>
-
-							<!-- Group 2: Address / Location -->
-							<div class="form-group-section">
-								<h3 class="group-title">2. Location &amp; Demographics</h3>
-								<div class="form-row form-row-4">
-									<div class="form-field">
-										<label>City (<code>ct</code>)</label>
-										<input name="city" type="text" autocomplete="address-level2" placeholder="San Francisco" />
-									</div>
-									<div class="form-field">
-										<label>State (<code>st</code>)</label>
-										<input name="state" type="text" autocomplete="address-level1" placeholder="CA" />
-									</div>
-									<div class="form-field">
-										<label>Zip / Postal (<code>zp</code>)</label>
-										<input name="zip" type="text" autocomplete="postal-code" placeholder="94105" />
-									</div>
-									<div class="form-field">
-										<label>Country (<code>country</code>)</label>
-										<input name="country" type="text" maxlength="2" autocomplete="country" placeholder="US" />
-									</div>
-								</div>
-								<div class="form-row form-row-3">
-									<div class="form-field">
-										<label>Gender (<code>ge</code>)</label>
-										<select name="gender">
-											<option value="">Not Specified</option>
-											<option value="m">Male (m)</option>
-											<option value="f">Female (f)</option>
-										</select>
-									</div>
-									<div class="form-field">
-										<label>Date of Birth (<code>db</code>, YYYYMMDD)</label>
-										<input name="dob" type="text" placeholder="19920514" />
-									</div>
-									<div class="form-field">
-										<label>External ID (<code>external_id</code>)</label>
-										<input name="external_id" type="text" placeholder="CRM-USER-9401" />
-									</div>
-								</div>
-							</div>
-
-							<!-- Group 3: Event & Value Details -->
-							<div class="form-group-section">
-								<h3 class="group-title">3. Meta Event Trigger</h3>
-								<div class="form-row form-row-3">
-									<div class="form-field">
-										<label>Event Fired on Submit</label>
-										<select name="form_event_name">
-											<option value="Lead" selected>Lead</option>
-											<option value="CompleteRegistration">CompleteRegistration</option>
-											<option value="SubmitApplication">SubmitApplication</option>
-											<option value="Contact">Contact</option>
-											<option value="Schedule">Schedule</option>
-											<option value="Subscribe">Subscribe</option>
-										</select>
-									</div>
-									<div class="form-field">
-										<label>Conversion Value</label>
-										<input name="value" type="number" step="0.01" value="25.00" />
-									</div>
-									<div class="form-field">
-										<label>Currency</label>
-										<input name="currency" type="text" maxlength="3" value="USD" />
-									</div>
-								</div>
-								<div class="form-field">
-									<label>Inquiry Message / Notes</label>
-									<textarea name="notes" rows="2" placeholder="Describe customer inquiry or service request..."></textarea>
-								</div>
-							</div>
-
-							<!-- Form Actions -->
-							<div class="form-submit-bar">
-								<button class="btn btn-primary btn-lg" type="submit">
-									<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M22 2L11 13"></path><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
-									Submit Form &amp; Fire Event
-								</button>
-								<button id="btn-sync-user-data" class="btn btn-outline" type="button">
-									Apply to Advanced Matching (<code>fbq init</code>)
-								</button>
-								<button id="btn-reset-form" class="btn btn-ghost" type="reset">Reset Form</button>
-							</div>
-						</form>
-					</div>
-				</section>
-
-				<!-- TAB 3: E-Commerce Funnel & Microdata -->
-				<section id="funnel-tab" class="tab-panel" hidden>
-					<div class="card">
-						<div class="card-header">
-							<div>
-								<h2>E-Commerce Funnel &amp; Schema.org Microdata</h2>
-								<p class="card-subtitle">
-									Step through the standard purchase conversion funnel. Updates the live Schema.org <code>Product</code> microdata block in real time for Meta catalog crawlers.
-								</p>
-							</div>
-							<span class="badge badge-accent">Microdata Enabled</span>
-						</div>
-
-						<!-- Funnel Progress Stepper -->
-						<div class="funnel-stepper">
-							<button class="stepper-step" data-funnel-event="Search" type="button">
-								<span class="step-num">1</span>
-								<span class="step-label">Search</span>
-							</button>
-							<span class="stepper-arrow">&rarr;</span>
-							<button class="stepper-step" data-funnel-event="ViewContent" type="button">
-								<span class="step-num">2</span>
-								<span class="step-label">ViewContent</span>
-							</button>
-							<span class="stepper-arrow">&rarr;</span>
-							<button class="stepper-step" data-funnel-event="AddToWishlist" type="button">
-								<span class="step-num">3</span>
-								<span class="step-label">Wishlist</span>
-							</button>
-							<span class="stepper-arrow">&rarr;</span>
-							<button class="stepper-step" data-funnel-event="AddToCart" type="button">
-								<span class="step-num">4</span>
-								<span class="step-label">AddToCart</span>
-							</button>
-							<span class="stepper-arrow">&rarr;</span>
-							<button class="stepper-step" data-funnel-event="InitiateCheckout" type="button">
-								<span class="step-num">5</span>
-								<span class="step-label">Checkout</span>
-							</button>
-							<span class="stepper-arrow">&rarr;</span>
-							<button class="stepper-step" data-funnel-event="AddPaymentInfo" type="button">
-								<span class="step-num">6</span>
-								<span class="step-label">Payment</span>
-							</button>
-							<span class="stepper-arrow">&rarr;</span>
-							<button class="stepper-step stepper-primary" data-funnel-event="Purchase" type="button">
-								<span class="step-num"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></span>
-								<span class="step-label">Purchase</span>
-							</button>
-						</div>
-
-						<!-- Funnel Item Configuration -->
-						<div class="form-row form-row-4">
-							<div class="form-field">
-								<label>Product SKU (<code>content_ids</code>)</label>
-								<input id="funnel-product-id" type="text" value="SKU-NEO-PRO" />
-							</div>
-							<div class="form-field">
-								<label>Product Title (<code>content_name</code>)</label>
-								<input id="funnel-product-name" type="text" value="Ultralight Performance Runner" />
-							</div>
-							<div class="form-field">
-								<label>Category (<code>content_category</code>)</label>
-								<input id="funnel-category" type="text" value="Footwear / Athletics" />
-							</div>
-							<div class="form-field">
-								<label>Price (<code>value</code>)</label>
-								<input id="funnel-price" type="number" step="0.01" value="129.99" />
-							</div>
-						</div>
-
-						<div class="form-row form-row-3">
-							<div class="form-field">
-								<label>Currency</label>
-								<input id="funnel-currency" type="text" maxlength="3" value="USD" />
-							</div>
-							<div class="form-field">
-								<label>Quantity (<code>num_items</code>)</label>
-								<input id="funnel-qty" type="number" min="1" value="1" />
-							</div>
-							<div class="form-field">
-								<label>Order ID (for Purchase)</label>
-								<input id="funnel-order-id" type="text" placeholder="Auto-generated ORD-..." />
-							</div>
-						</div>
-
-						<!-- Microdata Live Preview Card -->
-						<div class="microdata-preview-card" itemscope itemtype="https://schema.org/Product">
-							<div class="microdata-badge">
-								<span class="dot-green"></span> Schema.org Product Microdata (Active in DOM)
-							</div>
-							<div class="product-preview-layout">
-								<div class="product-icon-box" aria-hidden="true">
-									<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="var(--brand-meta)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path><polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>
-								</div>
-								<div class="product-info-box">
-									<meta itemprop="productID" id="md-id" content="SKU-NEO-PRO" />
-									<h3 itemprop="name" id="md-name">Ultralight Performance Runner</h3>
-									<span itemprop="category" id="md-category" class="product-cat">Footwear / Athletics</span>
-									<div class="product-offer" itemprop="offers" itemscope itemtype="https://schema.org/Offer">
-										<span class="price-tag">
-											<span itemprop="priceCurrency" id="md-currency">USD</span>
-											<span itemprop="price" id="md-price">129.99</span>
-										</span>
-										<link itemprop="availability" href="https://schema.org/InStock" />
-										<span class="stock-badge">In Stock &bull; Auto-Sync</span>
-									</div>
-								</div>
-							</div>
-						</div>
-					</div>
-				</section>
-
-				<!-- TAB 4: Dual-Signal Architecture & Deduplication Pipeline -->
-				<section id="arch-tab" class="tab-panel" hidden>
-					<div class="card arch-card">
-						<div class="card-header">
-							<div>
-								<h2>Meta Pixel + CAPI Dual-Signal Architecture</h2>
-								<p class="card-subtitle">Designed with Diagram-Design principles. Visualizing client-to-edge dispatch and cryptographic deduplication.</p>
-							</div>
-							<div class="arch-legend">
-								<span class="legend-item"><span class="legend-swatch swatch-client"></span>Client Browser</span>
-								<span class="legend-item"><span class="legend-swatch swatch-edge"></span>Edge Worker</span>
-								<span class="legend-item"><span class="legend-swatch swatch-meta"></span>Meta Graph &amp; Dataset</span>
-							</div>
-						</div>
-
-						<!-- Diagram SVG Container -->
-						<div class="diagram-wrapper">
-							<svg viewBox="0 0 940 460" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Meta Pixel and CAPI Architecture Diagram" class="diagram-svg">
+<section id="arch-tab" class="tab-panel" hidden>
+<header class="page-head"><div><h1 tabindex="-1">How it works</h1><p class="lead">How a browser event and a server event reach Meta and count once. Select a box to read about it.</p></div></header>
+<div class="diagram-wrapper" tabindex="0" role="region" aria-label="Diagram"><svg viewBox="0 0 940 470" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="How a browser event and a server event reach Meta" class="diagram-svg">
 								<defs>
 									<pattern id="arch-dots" width="20" height="20" patternUnits="userSpaceOnUse">
 										<circle cx="2" cy="2" r="1" fill="#cbd5e1" opacity="0.45" />
@@ -484,11 +132,11 @@
 
 								<!-- ZONE 1: Client Environment -->
 								<rect x="20" y="32" width="260" height="400" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.2" />
-								<rect x="36" y="24" width="130" height="16" rx="3" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.8" />
-								<text x="101" y="35" fill="#64748b" font-size="8" font-weight="700" text-anchor="middle" letter-spacing="0.1em">CLIENT · BROWSER RUNTIME</text>
+								<rect x="36" y="24" width="148" height="16" rx="3" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.8" />
+								<text x="110" y="35" fill="#64748b" font-size="8" font-weight="700" text-anchor="middle" letter-spacing="0.1em">CLIENT · BROWSER RUNTIME</text>
 
 								<!-- Node 1.1: DOM Actions -->
-								<g class="diagram-node" data-node="dom">
+								<g class="diagram-node" data-node="dom" role="button" tabindex="0" aria-label="DOM User Interactions">
 									<rect x="36" y="56" width="228" height="66" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1" />
 									<text x="50" y="77" fill="#0f172a" font-size="12" font-weight="700">DOM User Interactions</text>
 									<text x="50" y="93" fill="#64748b" font-size="10">Clicks, Cart additions, Form submissions</text>
@@ -497,7 +145,7 @@
 								</g>
 
 								<!-- Node 1.2: Pixel SDK -->
-								<g class="diagram-node" data-node="pixel">
+								<g class="diagram-node" data-node="pixel" role="button" tabindex="0" aria-label="Meta Pixel (fbq)">
 									<rect x="36" y="146" width="228" height="78" rx="6" fill="#ffffff" stroke="#93c5fd" stroke-width="1.2" />
 									<text x="50" y="167" fill="#1d4ed8" font-size="12" font-weight="700">Meta Pixel (fbq)</text>
 									<text x="50" y="183" fill="#64748b" font-size="10">Generates unique event_id &amp; payload</text>
@@ -507,7 +155,7 @@
 								</g>
 
 								<!-- Node 1.3: Dual Dispatcher -->
-								<g class="diagram-node" data-node="dispatch">
+								<g class="diagram-node" data-node="dispatch" role="button" tabindex="0" aria-label="Dual Signal Dispatcher">
 									<rect x="36" y="248" width="228" height="74" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1" />
 									<text x="50" y="269" fill="#0f172a" font-size="12" font-weight="700">Dual Signal Dispatcher</text>
 									<text x="50" y="285" fill="#64748b" font-size="10">Synchronizes same event_id across</text>
@@ -522,7 +170,7 @@
 								<text x="402" y="35" fill="#64748b" font-size="8" font-weight="700" text-anchor="middle" letter-spacing="0.1em">CLOUDFLARE EDGE WORKER</text>
 
 								<!-- Node 2.1: Ingestion API -->
-								<g class="diagram-node" data-node="edge-ingest">
+								<g class="diagram-node" data-node="edge-ingest" role="button" tabindex="0" aria-label="API Endpoint Ingestion">
 									<rect x="322" y="56" width="256" height="76" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1" />
 									<text x="336" y="77" fill="#0f172a" font-size="12" font-weight="700">API Endpoint Ingestion</text>
 									<text x="336" y="93" fill="#64748b" font-size="10">POST /api/capi/send &amp; Form handlers</text>
@@ -532,7 +180,7 @@
 								</g>
 
 								<!-- Node 2.2: SHA-256 Hasher -->
-								<g class="diagram-node" data-node="hasher">
+								<g class="diagram-node" data-node="hasher" role="button" tabindex="0" aria-label="PII Normalizer &amp; SHA-256 Hasher">
 									<rect x="322" y="156" width="256" height="84" rx="6" fill="#ffffff" stroke="#86efac" stroke-width="1.2" />
 									<text x="336" y="177" fill="#15803d" font-size="12" font-weight="700">PII Normalizer &amp; SHA-256 Hasher</text>
 									<text x="336" y="193" fill="#64748b" font-size="10">Email, Phone, City, Postal Code</text>
@@ -542,7 +190,7 @@
 								</g>
 
 								<!-- Node 2.3: Context Enrichment -->
-								<g class="diagram-node" data-node="enrich">
+								<g class="diagram-node" data-node="enrich" role="button" tabindex="0" aria-label="Request Context Enrichment">
 									<rect x="322" y="264" width="256" height="74" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1" />
 									<text x="336" y="285" fill="#0f172a" font-size="12" font-weight="700">Request Context Enrichment</text>
 									<text x="336" y="301" fill="#64748b" font-size="10">Extracts client_ip_address &amp; user_agent</text>
@@ -557,17 +205,17 @@
 								<text x="723" y="35" fill="#64748b" font-size="8" font-weight="700" text-anchor="middle" letter-spacing="0.1em">META CLOUD &amp; DATASET</text>
 
 								<!-- Node 3.1: Conversions API -->
-								<g class="diagram-node" data-node="capi-ingest">
+								<g class="diagram-node" data-node="capi-ingest" role="button" tabindex="0" aria-label="Meta Graph API (CAPI)">
 									<rect x="638" y="56" width="266" height="76" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1" />
 									<text x="652" y="77" fill="#0f172a" font-size="12" font-weight="700">Meta Graph API (CAPI)</text>
-									<text x="652" y="93" fill="#64748b" font-size="10">graph.facebook.com/v21.0/{id}/events</text>
+									<text x="652" y="93" fill="#64748b" font-size="10">graph.facebook.com/{version}/{id}/events</text>
 									<text x="652" y="107" fill="#64748b" font-size="10">Bearer token authenticated transport</text>
 									<rect x="652" y="113" width="70" height="14" rx="3" fill="#f1f5f9" />
-									<text x="687" y="123" fill="#475569" font-size="8" font-weight="600" text-anchor="middle">GRAPH API v21</text>
+									<text x="687" y="123" fill="#475569" font-size="8" font-weight="600" text-anchor="middle">GRAPH API</text>
 								</g>
 
 								<!-- Node 3.2: FOCAL DEDUPLICATION ENGINE -->
-								<g class="diagram-node node-focal" data-node="dedup">
+								<g class="diagram-node node-focal" data-node="dedup" role="button" tabindex="0" aria-label="Deduplication Engine">
 									<rect x="638" y="160" width="266" height="116" rx="8" fill="#eff6ff" stroke="#1877f2" stroke-width="2" />
 									<text x="652" y="184" fill="#1e40af" font-size="13" font-weight="800">Deduplication Engine</text>
 									<text x="652" y="202" fill="#1e3a8a" font-size="11" font-weight="600">Matches: event_name + event_id</text>
@@ -579,7 +227,7 @@
 								</g>
 
 								<!-- Node 3.3: Dataset & EMQ -->
-								<g class="diagram-node" data-node="emq">
+								<g class="diagram-node" data-node="emq" role="button" tabindex="0" aria-label="Dataset Attribution &amp; EMQ">
 									<rect x="638" y="304" width="266" height="74" rx="6" fill="#ffffff" stroke="#cbd5e1" stroke-width="1" />
 									<text x="652" y="325" fill="#0f172a" font-size="12" font-weight="700">Dataset Attribution &amp; EMQ</text>
 									<text x="652" y="341" fill="#64748b" font-size="10">Event Match Quality scoring (0-10)</text>
@@ -595,15 +243,15 @@
 								<!-- 2. Pixel to Dispatcher -->
 								<path d="M 150,224 V 248" fill="none" stroke="#64748b" stroke-width="1.3" marker-end="url(#arrow-solid)" />
 
-								<!-- 3. Direct Browser Pixel Stream (Orthogonal elbow to Meta Cloud) -->
-								<path d="M 264,185 H 614 Q 622,185 622,193 V 205 Q 622,213 630,213 H 638" fill="none" stroke="#1877f2" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#arrow-blue)" />
-								<rect x="420" y="177" width="94" height="16" rx="3" fill="#eff6ff" stroke="#bfdbfe" stroke-width="0.8" />
-								<text x="467" y="188" fill="#1d4ed8" font-size="8" font-weight="700" text-anchor="middle">BROWSER SIGNAL</text>
+								<!-- 3. Direct Browser Pixel Stream (below the zones, to Meta Cloud) -->
+								<path d="M 36,185 H 34 Q 28,185 28,193 V 440 Q 28,448 36,448 H 600 Q 608,448 608,440 V 221 Q 608,213 616,213 H 638" fill="none" stroke="#1877f2" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#arrow-blue)" />
+								<rect x="403" y="440" width="94" height="16" rx="3" fill="#eff6ff" stroke="#bfdbfe" stroke-width="0.8" />
+								<text x="450" y="451" fill="#1d4ed8" font-size="8" font-weight="700" text-anchor="middle">BROWSER SIGNAL</text>
 
 								<!-- 4. Client to Edge Ingestion -->
 								<path d="M 264,285 H 290 Q 298,285 298,277 V 102 Q 298,94 306,94 H 322" fill="none" stroke="#475569" stroke-width="1.3" marker-end="url(#arrow-solid)" />
-								<rect x="272" y="180" width="54" height="14" rx="2" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.8" />
-								<text x="299" y="190" fill="#475569" font-size="7" font-weight="600" text-anchor="middle">HTTPS POST</text>
+								<rect x="272" y="140" width="46" height="14" rx="2" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.8" />
+								<text x="295" y="150" fill="#475569" font-size="7" font-weight="600" text-anchor="middle">HTTPS POST</text>
 
 								<!-- 5. Edge Ingestion to Hasher -->
 								<path d="M 450,132 V 156" fill="none" stroke="#16a34a" stroke-width="1.3" marker-end="url(#arrow-green)" />
@@ -621,480 +269,110 @@
 
 								<!-- 9. Deduplication Engine to EMQ / Dataset -->
 								<path d="M 771,276 V 304" fill="none" stroke="#1877f2" stroke-width="1.5" marker-end="url(#arrow-blue)" />
-							</svg>
-						</div>
+							</svg></div>
+<section class="block" id="arch-inspector-box" aria-live="polite">
+<p class="hint above" id="arch-info-tier">Focal component</p>
+<h2 id="arch-info-title">Meta Event Deduplication Engine</h2>
+<p id="arch-info-desc" class="prose">When both Meta Pixel (client) and Conversions API (server) send the same user interaction, Meta uses the combined event_name and event_id parameters within a 48-hour window to keep exactly one event for reporting and ad attribution while merging both data payloads to maximize match quality.</p>
+<dl class="facts arch-meta-grid"><div><dt>Primary keys</dt><dd>event_name, event_id</dd></div><div><dt>Timing</dt><dd>48 Hours Retention</dd></div><div><dt>Identifiers</dt><dd>_fbp, _fbc (First Party)</dd></div><div><dt>Privacy and security</dt><dd>SHA-256 One-Way Hash</dd></div></dl>
+</section>
+</section>
 
-						<!-- Interactive Architecture Inspector Card -->
-						<div class="arch-inspector" id="arch-inspector-box">
-							<div class="inspector-badge-row">
-								<span class="badge badge-accent" id="arch-info-tier">Focal Component</span>
-								<h3 id="arch-info-title">Meta Event Deduplication Engine</h3>
-							</div>
-							<p id="arch-info-desc">
-								When both Meta Pixel (client) and Conversions API (server) send the same user interaction, Meta uses the combined <code>event_name</code> and <code>event_id</code> parameters within a 48-hour window to keep exactly one event for reporting and ad attribution while merging both data payloads to maximize match quality.
-							</p>
-							<div class="arch-meta-grid">
-								<div class="meta-card">
-									<span class="meta-label">Primary Keys</span>
-									<code class="meta-code">event_name, event_id</code>
-								</div>
-								<div class="meta-card">
-									<span class="meta-label">Window</span>
-									<code class="meta-code">48 Hours Retention</code>
-								</div>
-								<div class="meta-card">
-									<span class="meta-label">Client Cookies</span>
-									<code class="meta-code">_fbp, _fbc (First Party)</code>
-								</div>
-								<div class="meta-card">
-									<span class="meta-label">Data Privacy</span>
-									<code class="meta-code">SHA-256 One-Way Hash</code>
-								</div>
-							</div>
-						</div>
-					</div>
-				</section>
+<section id="audience-scenarios-tab" class="tab-panel" hidden>
+<header class="page-head"><div><h1 tabindex="-1">Audience scenarios</h1><p class="lead">One made-up visitor per <code>LIVE TEST</code> audience, with the events that should put them in or keep them out. They are not test events, because Meta never uses those for audiences.</p></div></header>
+<div class="block"><div class="fields">
+<div class="field"><label for="aud-dataset-id">Dataset ID</label><input id="aud-dataset-id" type="text" inputmode="numeric" autocomplete="off" aria-describedby="aud-dataset-id-hint" /><p class="hint" id="aud-dataset-id-hint">The number of your Meta dataset or pixel.</p></div>
+<div class="field"><label for="aud-token">Access token</label><input id="aud-token" type="password" autocomplete="off" aria-describedby="aud-token-hint" /><p class="hint" id="aud-token-hint">Leave empty to use the server's own token.</p></div>
+<div class="field"><label for="aud-site-url">Site URL</label><input id="aud-site-url" type="url" aria-describedby="aud-site-url-hint" /><p class="hint" id="aud-site-url-hint">Where the events seem to come from.</p></div>
+<div class="field"><label for="aud-run-id">Run ID</label><input id="aud-run-id" type="text" autocomplete="off" aria-describedby="aud-run-id-hint" /><p class="hint" id="aud-run-id-hint">A new ID makes new visitors.</p></div>
+</div>
+<div class="actions"><button id="aud-preview" type="button" class="primary">Preview</button><button id="aud-send" type="button">Send to Meta</button></div>
+<p id="aud-status" class="feedback" role="status" aria-live="polite"></p>
+<details id="aud-payload-details" hidden open><summary>What Meta would receive</summary><pre id="aud-payload" class="tall"></pre></details>
+</div>
+<section class="block"><h2>Expected results</h2>
+<div class="scroll"><table class="stack">
+<thead><tr><th scope="col">Audience</th><th scope="col">Visitor</th><th scope="col">Events</th><th scope="col">Expected</th></tr></thead>
+<tbody id="aud-rows"></tbody></table></div>
+<p class="hint">Check the sizes in Meta Audiences after a few hours. Meta shows small audiences as "Below 1000".</p>
+</section>
+</section>
 
-				<!-- TAB 5: Webhook Receiver -->
-				<section id="webhook-receiver-tab" class="tab-panel" hidden>
-					<div class="card">
-						<div class="card-header">
-							<div>
-								<div class="title-with-badge">
-									<h2>Webhook Receiver Bucket</h2>
-									<span class="badge badge-accent">Outbound MSuite Tests</span>
-								</div>
-								<p class="card-subtitle">
-									Point MSuite's Send Webhook step at your private bucket URL. Accepts any HTTP method and content type; keeps raw bytes for HMAC-SHA256 verification.
-								</p>
-							</div>
-							<div class="card-header-actions">
-								<button id="wh-new-bucket" class="btn btn-outline btn-sm" type="button">New bucket</button>
-							</div>
-						</div>
+<section id="webhook-receiver-tab" class="tab-panel" hidden>
+<header class="page-head"><div><h1 tabindex="-1">Receive webhooks</h1><p class="lead">Point the MSuite Send Webhook step at this URL and see what arrives. Any method and content type works.</p></div><div class="actions"><button id="wh-new-bucket" type="button">New bucket</button></div></header>
+<div class="block"><div class="with-button"><div class="field"><label for="wh-capture-url">Capture URL</label><input id="wh-capture-url" type="text" readonly /></div><button id="wh-copy-url" type="button" class="primary">Copy URL</button></div>
+<p class="hint">Bucket <code id="wh-bucket-id-label">...</code></p><p id="wh-url-feedback" class="feedback" role="status" aria-live="polite"></p></div>
+<section class="block"><div class="block-head"><h2>Requests <span id="wh-req-count" class="count">0</span></h2><div class="actions"><button id="wh-toggle-poll" type="button">Pause</button><button id="wh-refresh-reqs" type="button">Refresh</button><button id="wh-clear-reqs" type="button">Clear</button></div></div>
+<p id="wh-reqs-status" class="feedback" role="status" aria-live="polite"></p>
+<div id="wh-duplicates-box" class="duplicates" hidden><h3>Idempotency keys</h3><div id="wh-duplicates-list" class="chips"></div></div>
+<div class="split"><div id="wh-req-list" class="request-list" role="listbox" aria-label="Captured requests, newest first"></div><div id="wh-req-detail"></div></div>
+</section>
+<details class="block" id="wh-config"><summary>How this URL answers</summary>
+<div class="fields">
+<div class="field"><label for="wh-cfg-status">Reply status</label><input id="wh-cfg-status" type="number" min="100" max="599" value="200" /></div>
+<div class="field"><label for="wh-cfg-delay">Delay in seconds</label><input id="wh-cfg-delay" type="number" min="0" max="10" step="0.5" value="0" aria-describedby="wh-cfg-delay-hint" /><p class="hint" id="wh-cfg-delay-hint">At most 10.</p></div>
+<div class="field"><label for="wh-cfg-fail-next">Fail the next</label><input id="wh-cfg-fail-next" type="number" min="0" value="0" aria-describedby="wh-cfg-fail-next-hint" /><p class="hint" id="wh-cfg-fail-next-hint">This many requests get a 503.</p></div>
+<div class="field"><label for="wh-cfg-drop-next">Drop the next</label><input id="wh-cfg-drop-next" type="number" min="0" value="0" aria-describedby="wh-cfg-drop-next-hint" /><p class="hint" id="wh-cfg-drop-next-hint">This many get no answer.</p></div>
+<div class="field"><label for="wh-cfg-secret">Signing secret</label><input id="wh-cfg-secret" type="password" autocomplete="off" aria-describedby="wh-cfg-secret-help" /><p class="hint" id="wh-cfg-secret-help">Checks <code>X-MSuite-Signature</code>. <span id="wh-cfg-secret-hint"></span></p></div>
+</div>
+<div class="field"><label for="wh-cfg-body">Reply body</label><textarea id="wh-cfg-body" rows="2" spellcheck="false" class="code">{"ok":true}</textarea></div>
+<div class="actions"><button id="wh-save-config" type="button" class="primary">Save</button></div><p id="wh-config-feedback" class="feedback" role="status" aria-live="polite"></p>
+</details>
+</section>
 
-						<div class="wh-bucket-bar">
-							<div class="form-field wh-bucket-url-field">
-								<label for="wh-capture-url">Public Capture URL (Bucket: <code id="wh-bucket-id-label">...</code>)</label>
-								<div class="wh-copy-row">
-									<input id="wh-capture-url" type="text" readonly aria-label="Public capture URL" />
-									<button id="wh-copy-url" class="btn btn-primary btn-sm" type="button">Copy URL</button>
-								</div>
-							</div>
-						</div>
-						<div id="wh-url-feedback" class="feedback-banner" role="status" aria-live="polite"></div>
-					</div>
-
-					<div class="card">
-						<div class="card-header">
-							<div>
-								<h2>Bucket Response &amp; Verification Config</h2>
-								<p class="card-subtitle">Applies to subsequent requests arriving at this bucket.</p>
-							</div>
-							<button id="wh-save-config" class="btn btn-primary btn-sm" type="button">Save Config</button>
-						</div>
-
-						<div class="form-row form-row-4">
-							<div class="form-field">
-								<label for="wh-cfg-status">Reply Status</label>
-								<input id="wh-cfg-status" type="number" min="100" max="599" value="200" />
-							</div>
-							<div class="form-field">
-								<label for="wh-cfg-delay">Delay (sec, max 10)</label>
-								<input id="wh-cfg-delay" type="number" min="0" max="10" step="0.5" value="0" />
-							</div>
-							<div class="form-field">
-								<label for="wh-cfg-fail-next">fail_next (503 count)</label>
-								<input id="wh-cfg-fail-next" type="number" min="0" value="0" />
-							</div>
-							<div class="form-field">
-								<label for="wh-cfg-drop-next">drop_next (drop count)</label>
-								<input id="wh-cfg-drop-next" type="number" min="0" value="0" />
-							</div>
-						</div>
-
-						<div class="form-row form-row-2 wh-mt-sm">
-							<div class="form-field">
-								<label for="wh-cfg-secret">Signing Secret <small class="text-muted">(for X-MSuite-Signature)</small></label>
-								<input id="wh-cfg-secret" type="password" placeholder="Optional HMAC-SHA256 secret" autocomplete="off" />
-								<small id="wh-cfg-secret-hint" class="text-muted"></small>
-							</div>
-							<div class="form-field">
-								<label for="wh-cfg-body">Reply Body</label>
-								<textarea id="wh-cfg-body" rows="2" spellcheck="false">{"ok":true}</textarea>
-							</div>
-						</div>
-						<div id="wh-config-feedback" class="feedback-banner" role="status" aria-live="polite"></div>
-					</div>
-
-					<div class="card">
-						<div class="card-header">
-							<div>
-								<div class="title-with-badge">
-									<h2>Captured Requests</h2>
-									<span id="wh-req-count" class="badge badge-counter">0</span>
-								</div>
-								<p class="card-subtitle">Newest first. Polls every 3s while active.</p>
-							</div>
-							<div class="card-header-actions">
-								<button id="wh-toggle-poll" class="btn btn-outline btn-sm" type="button">Pause</button>
-								<button id="wh-refresh-reqs" class="btn btn-outline btn-sm" type="button">Refresh</button>
-								<button id="wh-clear-reqs" class="btn btn-ghost btn-sm" type="button">Clear</button>
-							</div>
-						</div>
-
-						<div id="wh-reqs-status" class="feedback-banner" role="status" aria-live="polite"></div>
-
-						<div id="wh-duplicates-box" class="wh-duplicates-box" hidden>
-							<h3>Idempotency Keys (Duplicate Check)</h3>
-							<div id="wh-duplicates-list" class="wh-duplicates-list"></div>
-						</div>
-
-						<div class="wh-split">
-							<div id="wh-req-list" class="wh-req-list" role="listbox" aria-label="Captured webhook requests">
-								<div class="empty-state">
-									<p>No webhook requests captured yet.</p>
-									<small>Send a request to the capture URL above to inspect headers, body, and HMAC verdict.</small>
-								</div>
-							</div>
-							<div id="wh-req-detail" class="wh-req-detail" aria-live="polite">
-								<div class="empty-state">
-									<p>Select a request</p>
-									<small>Click or press Enter on any captured request to view its verdict, headers, and body.</small>
-								</div>
-							</div>
-						</div>
-					</div>
-				</section>
-
-				<!-- TAB 6: Inbound Sender -->
-				<section id="inbound-sender-tab" class="tab-panel" hidden>
-					<div class="card">
-						<div class="card-header">
-							<div>
-								<div class="title-with-badge">
-									<h2>Inbound Webhook Sender</h2>
-									<span class="badge badge-accent">Inbound MSuite Tests</span>
-								</div>
-								<p class="card-subtitle">
-									Send signed or Bearer-authenticated webhooks to a public MSuite endpoint via <code>POST /api/webhook/send</code>, or copy a locally-signed <code>curl</code> command.
-								</p>
-							</div>
-						</div>
-
-						<div class="form-row form-row-2">
-							<div class="form-field">
-								<label for="inb-url">Inbound URL</label>
-								<input id="inb-url" type="url" placeholder="https://your-msuite.example.com/api/webhooks/inbound" />
-							</div>
-							<div class="form-field">
-								<label for="inb-auth-mode">Auth Mode</label>
-								<select id="inb-auth-mode">
-									<option value="signature">MSuite Signature (HMAC-SHA256)</option>
-									<option value="bearer">Bearer Token</option>
-								</select>
-							</div>
-						</div>
-
-						<div class="form-row form-row-3 wh-mt-sm">
-							<div class="form-field">
-								<label for="inb-secret">Secret / Token</label>
-								<input id="inb-secret" type="password" placeholder="Signing secret or Bearer token" autocomplete="off" />
-							</div>
-							<div class="form-field">
-								<label for="inb-delivery-id">Delivery ID <small class="text-muted">(X-MSuite-Idempotency-Key)</small></label>
-								<div class="wh-copy-row">
-									<input id="inb-delivery-id" type="text" placeholder="Optional idempotency key" />
-									<button id="inb-gen-id" class="btn btn-outline btn-sm" type="button">UUID</button>
-								</div>
-							</div>
-							<div class="form-field">
-								<label for="inb-repeat-count">Repeat Count (N)</label>
-								<input id="inb-repeat-count" type="number" min="1" max="20" value="1" />
-							</div>
-						</div>
-
-						<div class="form-row form-row-2 wh-mt-sm">
-							<div class="form-field">
-								<label for="inb-id-mode">Repeat Delivery ID Mode</label>
-								<select id="inb-id-mode">
-									<option value="same">Repeat N times with the SAME delivery id</option>
-									<option value="new">New delivery id each time</option>
-								</select>
-							</div>
-						</div>
-
-						<div class="form-field wh-mt-sm">
-							<label for="inb-payload">JSON Payload</label>
-							<textarea id="inb-payload" class="wh-json-textarea" rows="6" spellcheck="false">{
+<section id="inbound-sender-tab" class="tab-panel" hidden>
+<header class="page-head"><div><h1 tabindex="-1">Send webhooks</h1><p class="lead">Send signed requests to an MSuite inbound URL.</p></div></header>
+<div class="halves">
+<div class="block">
+<div class="field"><label for="inb-url">Inbound URL</label><input id="inb-url" type="url" /></div>
+<div class="fields">
+<div class="field"><label for="inb-auth-mode">Sign in with</label><select id="inb-auth-mode" ><option value="signature">MSuite signature</option><option value="bearer">Bearer token</option></select></div>
+<div class="field"><label for="inb-secret">Secret or token</label><input id="inb-secret" type="password" autocomplete="off" /></div>
+</div>
+<div class="with-button"><div class="field"><label for="inb-delivery-id">Idempotency key</label><input id="inb-delivery-id" type="text" aria-describedby="inb-delivery-id-hint" /><p class="hint" id="inb-delivery-id-hint">Made for you if empty.</p></div><button id="inb-gen-id" type="button">Make one</button></div>
+<div class="fields">
+<div class="field"><label for="inb-repeat-count">Times to send</label><input id="inb-repeat-count" type="number" min="1" max="20" value="1" aria-describedby="inb-repeat-count-hint" /><p class="hint" id="inb-repeat-count-hint">1 to 20.</p></div>
+<div class="field"><label for="inb-id-mode">Key for repeats</label><select id="inb-id-mode" ><option value="same">Same key each time</option><option value="new">New key each time</option></select></div>
+</div>
+<div class="field"><label for="inb-payload">Payload (JSON)</label><textarea id="inb-payload" rows="7" spellcheck="false" class="code">{
   "event": "lead.created",
   "lead_id": "LEAD-1001",
   "email": "test@example.com"
-}</textarea>
-						</div>
+}</textarea></div>
+<div class="actions"><button id="inb-send-btn" type="button" class="primary">Send webhook</button><button id="inb-copy-curl" type="button">Copy as curl</button></div>
+<p id="inb-feedback" class="feedback" role="status" aria-live="polite"></p>
+</div>
+<div>
+<section class="block"><div class="block-head"><h2>Responses <span id="inb-resp-count" class="count">0</span></h2><button id="inb-clear-resp" type="button">Clear</button></div><div id="inb-responses"></div></section>
+<section class="block"><h2>As a curl command</h2><p class="hint above">For a local site such as lemnia.localhost, run this in a terminal. Your browser makes the signature, so the secret stays here.</p><pre id="inb-curl-preview"></pre></section>
+</div></div>
+</section>
 
-						<div class="script-footer">
-							<div class="footer-buttons">
-								<button id="inb-send-btn" class="btn btn-primary" type="button">Send Webhook</button>
-								<button id="inb-copy-curl" class="btn btn-outline" type="button">Copy curl</button>
-							</div>
-							<div id="inb-feedback" class="feedback-banner" role="status" aria-live="polite"></div>
-						</div>
-					</div>
-
-					<div class="card">
-						<div class="card-header">
-							<div>
-								<h3>Ready-to-Copy curl Command</h3>
-								<p class="card-subtitle">Signature computed locally in your browser using WebCrypto.</p>
-							</div>
-						</div>
-						<pre id="inb-curl-preview" class="wh-pre"></pre>
-					</div>
-
-					<div class="card">
-						<div class="card-header">
-							<div>
-								<div class="title-with-badge">
-									<h3>Responses</h3>
-									<span id="inb-resp-count" class="badge badge-counter">0</span>
-								</div>
-							</div>
-							<button id="inb-clear-resp" class="btn btn-ghost btn-sm" type="button">Clear</button>
-						</div>
-						<div id="inb-responses" class="wh-responses-list">
-							<div class="empty-state">
-								<p>No requests sent yet.</p>
-								<small>Configure the target URL and click Send Webhook.</small>
-							</div>
-						</div>
-					</div>
-				</section>
-
-				<!-- TAB 7: Mentions (Who Tagged Us) -->
-				<section id="audience-scenarios-tab" class="tab-panel" hidden>
-					<div class="card">
-						<div class="card-header">
-							<div>
-								<div class="title-with-badge">
-									<h2>Audience Scenarios</h2>
-									<span class="badge badge-accent">Meta Website Audiences</span>
-								</div>
-								<p class="card-subtitle">
-									Sends one made-up visitor per MSuite <code>LIVE TEST</code> website audience, with the events that should put them in or keep them out, as one Conversions API batch via <code>POST /api/capi/audience-scenarios</code>.
-									These are real events (no test event code), because Meta never uses test events for audiences.
-								</p>
-							</div>
-						</div>
-
-						<div class="form-row form-row-2">
-							<div class="form-field">
-								<label for="aud-dataset-id">Dataset ID</label>
-								<input id="aud-dataset-id" type="text" inputmode="numeric" placeholder="Numeric Meta Dataset / Pixel ID" autocomplete="off" />
-							</div>
-							<div class="form-field">
-								<label for="aud-token">Access token</label>
-								<input id="aud-token" type="password" placeholder="Leave empty to use META_CAPI_ACCESS_TOKEN" autocomplete="off" />
-							</div>
-						</div>
-						<div class="form-row form-row-2 wh-mt-sm">
-							<div class="form-field">
-								<label for="aud-site-url">Site URL (event source)</label>
-								<input id="aud-site-url" type="url" />
-							</div>
-							<div class="form-field">
-								<label for="aud-run-id">Run ID (new visitors each run)</label>
-								<input id="aud-run-id" type="text" autocomplete="off" />
-							</div>
-						</div>
-
-						<div class="card-header-actions wh-mt-sm">
-							<button id="aud-preview" class="btn btn-outline btn-sm" type="button">Preview (dry run)</button>
-							<button id="aud-send" class="btn btn-primary btn-sm" type="button">Send to Meta</button>
-						</div>
-
-						<div id="aud-status" class="feedback-banner wh-mt-sm" role="status" aria-live="polite"></div>
-
-						<details id="aud-payload-details" class="wh-mt-sm" hidden>
-							<summary>Preview payload (what Meta would receive)</summary>
-							<pre id="aud-payload" class="aud-payload"></pre>
-						</details>
-
-						<div class="aud-table-wrap wh-mt-sm">
-							<table class="aud-table">
-								<caption>Expected result per visitor. Check sizes in Meta Audiences after a few hours; Meta shows small audiences as "Below 1000".</caption>
-								<thead>
-									<tr><th scope="col">Audience (LIVE TEST · …)</th><th scope="col">Visitor</th><th scope="col">Events</th><th scope="col">Expected</th></tr>
-								</thead>
-								<tbody id="aud-rows"></tbody>
-							</table>
-						</div>
-					</div>
-				</section>
-
-				<section id="mentions-tab" class="tab-panel" hidden>
-					<div class="card">
-						<div class="card-header">
-							<div>
-								<div class="title-with-badge">
-									<h2>Social Mentions</h2>
-									<span class="badge badge-accent">Who Tagged Us</span>
-								</div>
-								<p class="card-subtitle">
-									Aggregates MSuite Social Mention webhooks for the active bucket (<code id="mnt-bucket-id-label">...</code>).
-									<span id="mnt-limit-note"></span>
-								</p>
-							</div>
-							<div class="card-header-actions">
-								<button id="mnt-toggle-poll" class="btn btn-outline btn-sm" type="button">Pause</button>
-								<button id="mnt-refresh" class="btn btn-outline btn-sm" type="button">Refresh</button>
-								<button id="mnt-download-csv" class="btn btn-primary btn-sm" type="button">Download CSV</button>
-							</div>
-						</div>
-
-						<div class="wh-bucket-bar">
-							<div class="form-field wh-bucket-url-field">
-								<label for="mnt-capture-url">Active Capture URL (shared with Webhook Receiver)</label>
-								<div class="wh-copy-row">
-									<input id="mnt-capture-url" type="text" readonly aria-label="Active capture URL" />
-									<button id="mnt-copy-url" class="btn btn-outline btn-sm" type="button">Copy URL</button>
-								</div>
-							</div>
-						</div>
-
-						<div id="mnt-status" class="feedback-banner" role="status" aria-live="polite"></div>
-
-						<div class="mnt-summary-grid" aria-label="Mentions summary">
-							<div class="mnt-summary-tile">
-								<span class="mnt-summary-label">Total Mentions</span>
-								<strong id="mnt-stat-total" class="mnt-summary-value">0</strong>
-							</div>
-							<div class="mnt-summary-tile">
-								<span class="mnt-summary-label">Unique Users</span>
-								<strong id="mnt-stat-users" class="mnt-summary-value">0</strong>
-							</div>
-							<div class="mnt-summary-tile">
-								<span class="mnt-summary-label">Top Tagger</span>
-								<strong id="mnt-stat-top" class="mnt-summary-value">&mdash;</strong>
-							</div>
-							<div class="mnt-summary-tile">
-								<span class="mnt-summary-label">By Type</span>
-								<strong id="mnt-stat-types" class="mnt-summary-value mnt-summary-types">&mdash;</strong>
-							</div>
-						</div>
-
-						<div class="mnt-controls-grid wh-mt-sm">
-							<div class="form-field">
-								<label for="mnt-search">Search user or text</label>
-								<input id="mnt-search" type="search" placeholder="Filter by @username, ID, or text..." />
-							</div>
-							<div class="form-field">
-								<label for="mnt-filter-type">Interaction Type</label>
-								<select id="mnt-filter-type">
-									<option value="">All types</option>
-								</select>
-							</div>
-							<div class="form-field">
-								<label for="mnt-filter-platform">Platform</label>
-								<select id="mnt-filter-platform">
-									<option value="">All platforms</option>
-								</select>
-							</div>
-							<div class="form-field">
-								<label for="mnt-sort">Sort by</label>
-								<select id="mnt-sort">
-									<option value="count">Most mentions</option>
-									<option value="latest">Latest</option>
-									<option value="name">Name</option>
-								</select>
-							</div>
-						</div>
-
-						<div class="mnt-options-row wh-mt-sm">
-							<label class="mnt-checkbox-label">
-								<input id="mnt-include-test" type="checkbox" />
-								<span>Include test requests (<code>X-MSuite-Test: true</code>)</span>
-							</label>
-						</div>
-
-						<details id="mnt-field-map-details" class="mnt-field-map-details wh-mt-sm">
-							<summary>Field names (dotted path mapping)</summary>
-							<div class="mnt-field-map-grid">
-								<div class="form-field">
-									<label for="mnt-map-username">username</label>
-									<input id="mnt-map-username" type="text" data-map-key="username" />
-								</div>
-								<div class="form-field">
-									<label for="mnt-map-senderId">senderId</label>
-									<input id="mnt-map-senderId" type="text" data-map-key="senderId" />
-								</div>
-								<div class="form-field">
-									<label for="mnt-map-type">type</label>
-									<input id="mnt-map-type" type="text" data-map-key="type" />
-								</div>
-								<div class="form-field">
-									<label for="mnt-map-platform">platform</label>
-									<input id="mnt-map-platform" type="text" data-map-key="platform" />
-								</div>
-								<div class="form-field">
-									<label for="mnt-map-account">account</label>
-									<input id="mnt-map-account" type="text" data-map-key="account" />
-								</div>
-								<div class="form-field">
-									<label for="mnt-map-text">text</label>
-									<input id="mnt-map-text" type="text" data-map-key="text" />
-								</div>
-								<div class="form-field">
-									<label for="mnt-map-link">link</label>
-									<input id="mnt-map-link" type="text" data-map-key="link" />
-								</div>
-								<div class="form-field">
-									<label for="mnt-map-at">at</label>
-									<input id="mnt-map-at" type="text" data-map-key="at" />
-								</div>
-								<div class="form-field">
-									<label for="mnt-map-dedupeKey">dedupeKey</label>
-									<input id="mnt-map-dedupeKey" type="text" data-map-key="dedupeKey" />
-								</div>
-							</div>
-							<div class="mnt-field-map-actions">
-								<button id="mnt-map-save" class="btn btn-primary btn-sm" type="button">Apply Field Map</button>
-								<button id="mnt-map-reset" class="btn btn-ghost btn-sm" type="button">Reset Defaults</button>
-							</div>
-						</details>
-
-						<div id="mnt-table-wrap" class="mnt-table-wrap wh-mt-sm"></div>
-					</div>
-				</section>
-			</div>
-
-			<!-- Right Column: Live Event Stream & Inspector -->
-			<aside class="inspector-col">
-				<div class="card inspector-card">
-					<div class="inspector-header">
-						<div class="inspector-title-group">
-							<div class="live-dot-pulse"></div>
-							<h2>Signal Stream</h2>
-							<span id="log-count-badge" class="badge badge-counter">0</span>
-						</div>
-						<button id="btn-clear-log" class="btn btn-ghost btn-sm" type="button">Clear</button>
-					</div>
-					<p class="inspector-sub">Real-time log of <code>fbq</code> pixel fires, unique <code>event_id</code>s, and payload parameters.</p>
-
-					<div id="event-log" class="event-stream" role="log" aria-live="polite">
-						<div class="empty-state">
-							<div class="empty-icon" aria-hidden="true">
-								<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20h.01"></path><path d="M7 20v-4"></path><path d="M12 20v-8"></path><path d="M17 20V8"></path><path d="M22 4v16"></path></svg>
-							</div>
-							<p>No signals captured yet.</p>
-							<small>Paste your Meta Pixel script above and trigger any standard event or form submission.</small>
-						</div>
-					</div>
-				</div>
-			</aside>
-		</div>
-	</div>
-
-	<script src="/app.js" type="module"></script>
+<section id="mentions-tab" class="tab-panel" hidden>
+<header class="page-head"><div><h1 tabindex="-1">Mentions</h1><p class="lead">Who tagged you, from the social mention webhooks in bucket <code id="mnt-bucket-id-label">...</code>.<span id="mnt-limit-note"></span></p></div><div class="actions"><button id="mnt-toggle-poll" type="button">Pause</button><button id="mnt-refresh" type="button">Refresh</button><button id="mnt-download-csv" type="button" class="primary">Download CSV</button></div></header>
+<p id="mnt-status" class="feedback" role="status" aria-live="polite"></p>
+<div class="block"><dl class="facts big"><div><dt>Mentions</dt><dd id="mnt-stat-total">0</dd></div><div><dt>People</dt><dd id="mnt-stat-users">0</dd></div><div><dt>Most active</dt><dd id="mnt-stat-top">&mdash;</dd></div><div><dt>Types</dt><dd id="mnt-stat-types">&mdash;</dd></div></dl></div>
+<div class="block"><div class="fields">
+<div class="field"><label for="mnt-search">Search</label><input id="mnt-search" type="search" aria-describedby="mnt-search-hint" /><p class="hint" id="mnt-search-hint">Name, ID or text.</p></div>
+<div class="field"><label for="mnt-filter-type">Type</label><select id="mnt-filter-type" ><option value="">All types</option></select></div>
+<div class="field"><label for="mnt-filter-platform">Platform</label><select id="mnt-filter-platform" ><option value="">All platforms</option></select></div>
+<div class="field"><label for="mnt-sort">Sort by</label><select id="mnt-sort" ><option value="count">Most mentions</option><option value="latest">Latest</option><option value="name">Name</option></select></div>
+</div>
+<label class="check"><input id="mnt-include-test" type="checkbox" /><span>Include test requests (<code>X-MSuite-Test: true</code>)</span></label></div>
+<div id="mnt-table-wrap" class="scroll"></div>
+<div class="block"><div class="with-button"><div class="field"><label for="mnt-capture-url">Capture URL</label><input id="mnt-capture-url" type="text" readonly /><p class="hint">The same URL as in Receive.</p></div><button id="mnt-copy-url" type="button">Copy URL</button></div></div>
+<details id="mnt-field-map-details" class="block"><summary>Field names</summary><p class="hint above">Where to read each value in the payload. Use dots for nested fields.</p>
+<div class="fields"><div class="field"><label for="mnt-map-username">Username</label><input id="mnt-map-username" type="text" data-map-key="username" spellcheck="false" /></div><div class="field"><label for="mnt-map-senderId">Sender ID</label><input id="mnt-map-senderId" type="text" data-map-key="senderId" spellcheck="false" /></div><div class="field"><label for="mnt-map-type">Type</label><input id="mnt-map-type" type="text" data-map-key="type" spellcheck="false" /></div><div class="field"><label for="mnt-map-platform">Platform</label><input id="mnt-map-platform" type="text" data-map-key="platform" spellcheck="false" /></div><div class="field"><label for="mnt-map-account">Account</label><input id="mnt-map-account" type="text" data-map-key="account" spellcheck="false" /></div><div class="field"><label for="mnt-map-text">Text</label><input id="mnt-map-text" type="text" data-map-key="text" spellcheck="false" /></div><div class="field"><label for="mnt-map-link">Link</label><input id="mnt-map-link" type="text" data-map-key="link" spellcheck="false" /></div><div class="field"><label for="mnt-map-at">Time</label><input id="mnt-map-at" type="text" data-map-key="at" spellcheck="false" /></div><div class="field"><label for="mnt-map-dedupeKey">Dedupe key</label><input id="mnt-map-dedupeKey" type="text" data-map-key="dedupeKey" spellcheck="false" /></div></div>
+<div class="actions"><button id="mnt-map-save" type="button" class="primary">Apply</button><button id="mnt-map-reset" type="button">Reset to defaults</button></div></details>
+</section>
+</div>
+<aside id="event-column" class="event-column" aria-label="Events sent" hidden>
+<div class="block-head"><h2>Events sent <span id="log-count-badge" class="count">0</span></h2><button id="btn-clear-log" type="button">Clear</button></div>
+<div id="event-log"></div>
+</aside>
+</div>
+</main>
+</div>
+<script src="/app.js" type="module"></script>
 </body>
 </html>

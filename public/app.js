@@ -1,133 +1,119 @@
 import { initWebhookLab } from "./webhook-lab.js";
 import { initAudienceLab } from "./audience-lab.js";
+import { initPages, updatePixelStrip } from "./shell.js";
 
 const SCRIPT_STORAGE_KEY = "meta_pixel_custom_script";
+/** How long good news stays on screen. An error stays until the next action or page. */
+const FEEDBACK_MS = 6000;
+let feedbackTimer;
 
 export const STANDARD_EVENTS = [
 	{
 		name: "PageView",
 		summary: "Basic website visit & page loading signal",
 		category: "discovery",
-		categoryLabel: "Discovery",
 		defaultCustomData: {},
 	},
 	{
 		name: "ViewContent",
 		summary: "Key product or article detail view",
 		category: "ecommerce",
-		categoryLabel: "E-Commerce",
 		defaultCustomData: { content_type: "product", content_ids: ["SKU-1001"], content_name: "Ultralight Runner", value: 129.99, currency: "USD" },
 	},
 	{
 		name: "Search",
 		summary: "Product or site catalog query execution",
 		category: "discovery",
-		categoryLabel: "Discovery",
 		defaultCustomData: { search_string: "running shoes", content_category: "Footwear" },
 	},
 	{
 		name: "AddToCart",
 		summary: "Items added to shopping basket",
 		category: "ecommerce",
-		categoryLabel: "E-Commerce",
 		defaultCustomData: { content_type: "product", content_ids: ["SKU-1001"], num_items: 1, value: 129.99, currency: "USD" },
 	},
 	{
 		name: "AddToWishlist",
 		summary: "Items saved for future consideration",
 		category: "ecommerce",
-		categoryLabel: "E-Commerce",
 		defaultCustomData: { content_type: "product", content_ids: ["SKU-1001"], value: 129.99, currency: "USD" },
 	},
 	{
 		name: "InitiateCheckout",
 		summary: "User started the checkout payment funnel",
 		category: "ecommerce",
-		categoryLabel: "E-Commerce",
 		defaultCustomData: { content_type: "product", content_ids: ["SKU-1001"], num_items: 1, value: 129.99, currency: "USD" },
 	},
 	{
 		name: "AddPaymentInfo",
 		summary: "Customer entered billing / credit card credentials",
 		category: "ecommerce",
-		categoryLabel: "E-Commerce",
 		defaultCustomData: { content_type: "product", content_ids: ["SKU-1001"], value: 129.99, currency: "USD" },
 	},
 	{
 		name: "Purchase",
 		summary: "Order successfully completed & paid",
 		category: "ecommerce",
-		categoryLabel: "E-Commerce",
 		defaultCustomData: { content_type: "product", content_ids: ["SKU-1001"], num_items: 1, value: 129.99, currency: "USD", order_id: "ORD-9842" },
 	},
 	{
 		name: "Lead",
 		summary: "Qualified prospect or contact form captured",
 		category: "leads",
-		categoryLabel: "Leads",
 		defaultCustomData: { content_name: "Inquiry Form", value: 25.0, currency: "USD" },
 	},
 	{
 		name: "CompleteRegistration",
 		summary: "New account or profile registration verified",
 		category: "leads",
-		categoryLabel: "Leads",
 		defaultCustomData: { content_name: "Member Signup", status: true, value: 0, currency: "USD" },
 	},
 	{
 		name: "Contact",
 		summary: "Inbound message or customer inquiry sent",
 		category: "leads",
-		categoryLabel: "Leads",
 		defaultCustomData: { content_name: "Support Desk" },
 	},
 	{
 		name: "CustomizeProduct",
 		summary: "User configured custom attributes (color/size)",
 		category: "ecommerce",
-		categoryLabel: "E-Commerce",
 		defaultCustomData: { content_type: "product", content_ids: ["SKU-1001"] },
 	},
 	{
 		name: "Donate",
 		summary: "Non-profit or contribution transaction",
 		category: "discovery",
-		categoryLabel: "Discovery",
 		defaultCustomData: { value: 50.0, currency: "USD" },
 	},
 	{
 		name: "FindLocation",
 		summary: "Physical store or dealership lookup",
 		category: "discovery",
-		categoryLabel: "Discovery",
 		defaultCustomData: { search_string: "San Francisco Downtown" },
 	},
 	{
 		name: "Schedule",
 		summary: "Demo or consultation appointment booked",
 		category: "leads",
-		categoryLabel: "Leads",
 		defaultCustomData: { content_name: "Strategy Session" },
 	},
 	{
 		name: "StartTrial",
 		summary: "Free software or service trial initiated",
 		category: "leads",
-		categoryLabel: "Leads",
 		defaultCustomData: { value: 0, currency: "USD", predicted_ltv: 180.0 },
 	},
 	{
 		name: "SubmitApplication",
 		summary: "Credit, job, or partner application sent",
 		category: "leads",
-		categoryLabel: "Leads",
 		defaultCustomData: { content_name: "Partner Application" },
 	},
 	{
 		name: "Subscribe",
 		summary: "Recurring subscription agreement started",
 		category: "leads",
-		categoryLabel: "Leads",
 		defaultCustomData: { value: 29.0, currency: "USD", predicted_ltv: 348.0 },
 	},
 ];
@@ -141,7 +127,6 @@ const els = {
 	btnClearScript: document.getElementById("btn-clear-script"),
 	btnSampleScript: document.getElementById("btn-sample-script"),
 	scriptFeedback: document.getElementById("script-feedback"),
-	editorCharCount: document.getElementById("editor-char-count"),
 	pixelStatusPill: document.getElementById("pixel-status-pill"),
 	fbpStatusPill: document.getElementById("fbp-status-pill"),
 	fbcStatusPill: document.getElementById("fbc-status-pill"),
@@ -176,17 +161,15 @@ function getFbcFromUrlOrCookie() {
 	return "";
 }
 
+/** Show the values of Meta's two cookies on the Pixel setup page. */
 function refreshCookiePills() {
-	const fbp = getCookie("_fbp");
-	const fbc = getFbcFromUrlOrCookie();
-	if (els.fbpStatusPill) {
-		els.fbpStatusPill.innerHTML = `<span class="label">_fbp: ${fbp ? escapeHtml(fbp.slice(0, 15)) + "..." : "none"}</span>`;
-		els.fbpStatusPill.className = `status-pill ${fbp ? "status-active" : "status-muted"}`;
-	}
-	if (els.fbcStatusPill) {
-		els.fbcStatusPill.innerHTML = `<span class="label">_fbc: ${fbc ? escapeHtml(fbc.slice(0, 15)) + "..." : "none"}</span>`;
-		els.fbcStatusPill.className = `status-pill ${fbc ? "status-active" : "status-muted"}`;
-	}
+	els.fbpStatusPill.textContent = getCookie("_fbp") || "None";
+	els.fbcStatusPill.textContent = getFbcFromUrlOrCookie() || "None";
+}
+
+/** @returns {boolean} Whether a Meta Pixel runs in this page. */
+function isPixelRunning() {
+	return typeof window.fbq === "function";
 }
 
 function generateEventId() {
@@ -205,21 +188,16 @@ function extractPixelId(codeText) {
 	return null;
 }
 
+/**
+ * Show whether a pixel runs: on the Pixel setup page and in the strip.
+ *
+ * @param {string|null} pixelId ID found in the pasted code, if any.
+ */
 function updatePixelStatus(pixelId = null) {
-	if (pixelId) {
-		detectedPixelId = pixelId;
-		els.pixelStatusPill.className = "status-pill status-active";
-		els.pixelStatusPill.innerHTML = `<span class="dot"></span><span class="label">Pixel: ${escapeHtml(pixelId)} Active</span>`;
-		return;
-	}
-	if (window.fbq && typeof window.fbq === "function") {
-		els.pixelStatusPill.className = "status-pill status-active";
-		els.pixelStatusPill.innerHTML = `<span class="dot"></span><span class="label">Pixel Script Running</span>`;
-		return;
-	}
-	detectedPixelId = null;
-	els.pixelStatusPill.className = "status-pill status-muted";
-	els.pixelStatusPill.innerHTML = `<span class="dot"></span><span class="label">Pixel: Not Detected</span>`;
+	const running = isPixelRunning();
+	if (pixelId || !running) detectedPixelId = pixelId;
+	els.pixelStatusPill.textContent = pixelId ? `Running, ID ${pixelId}` : running ? "Running" : "Not detected";
+	updatePixelStrip(running);
 }
 
 function executeSnippet(snippet) {
@@ -239,20 +217,33 @@ function executeSnippet(snippet) {
 		scriptEl.textContent = codeToRun;
 		document.head.appendChild(scriptEl);
 
+		// a mistake inside the code does not throw here, so look at the result
+		if (!isPixelRunning()) {
+			updatePixelStatus(null);
+			showFeedback("This code did not start a pixel. Check it for mistakes.", "error");
+			return false;
+		}
 		updatePixelStatus(id);
-		showFeedback(id ? `Active Pixel initialized for ID ${id}.` : "Meta Pixel script running successfully.", "success");
+		showFeedback(id ? `Pixel ${id} is running.` : "The pixel code is running.", "success");
 		setTimeout(refreshCookiePills, 800);
 		return true;
 	} catch (err) {
-		showFeedback(`Script execution error: ${err.message}`, "error");
+		showFeedback(`The code failed: ${err.message}`, "error");
 		return false;
 	}
 }
 
+/**
+ * Say how an action went, in a corner of the open Meta page.
+ *
+ * @param {string} msg Message.
+ * @param {"info"|"success"|"error"} type Sets the color.
+ */
 function showFeedback(msg, type = "info") {
-	if (!els.scriptFeedback) return;
 	els.scriptFeedback.textContent = msg;
-	els.scriptFeedback.style.color = type === "error" ? "#fca5a5" : type === "success" ? "#6ee7b7" : "#93c5fd";
+	els.scriptFeedback.dataset.type = type;
+	clearTimeout(feedbackTimer);
+	if (type !== "error") feedbackTimer = setTimeout(() => (els.scriptFeedback.textContent = ""), FEEDBACK_MS);
 }
 
 function readFormUserData() {
@@ -278,8 +269,7 @@ function readFormUserData() {
 }
 
 function appendLogEntry({ eventName, eventId, status, details, error }) {
-	const empty = els.eventLog.querySelector(".empty-state");
-	if (empty) empty.remove();
+	els.eventLog.querySelector(".empty")?.remove();
 
 	eventCounter++;
 	if (els.logCountBadge) {
@@ -291,10 +281,6 @@ function appendLogEntry({ eventName, eventId, status, details, error }) {
 	entry.className = `log-item ${isOk ? "is-ok" : "is-err"}`;
 
 	const time = new Date().toLocaleTimeString();
-	const statusBadge = isOk
-		? `<span class="chip-status is-ok">${escapeHtml(status || "fbq sent")}</span>`
-		: `<span class="chip-status is-err">${escapeHtml(status || "Error")}</span>`;
-
 	const detailObj = {
 		eventName,
 		eventId,
@@ -305,28 +291,18 @@ function appendLogEntry({ eventName, eventId, status, details, error }) {
 	};
 
 	entry.innerHTML = `
-		<div class="log-item-header">
-			<span class="log-event-name">${escapeHtml(eventName)}</span>
-			<span class="log-timestamp">${escapeHtml(time)}</span>
-		</div>
-		<div class="log-badges">
-			${statusBadge}
-		</div>
-		<div class="log-id-row">
-			<span>event_id: <code>${escapeHtml(eventId)}</code></span>
-			<button type="button" class="copy-btn" data-copy="${escapeHtml(eventId)}">Copy ID</button>
-		</div>
-		<details class="payload-details">
-			<summary>Inspect Signal Payload</summary>
-			<pre>${escapeHtml(JSON.stringify(detailObj, null, 2))}</pre>
-		</details>
+		<div class="log-item-head"><strong>${escapeHtml(eventName)}</strong><time>${escapeHtml(time)}</time></div>
+		<p class="${isOk ? "good" : "bad"}">${escapeHtml(status || (isOk ? "Sent" : "Not sent"))}</p>
+		${error ? `<p class="hint">${escapeHtml(error)}</p>` : ""}
+		<p class="log-id"><code>${escapeHtml(eventId)}</code> <button type="button" class="link copy-btn">Copy ID</button></p>
+		<details><summary>Details</summary><pre>${escapeHtml(JSON.stringify(detailObj, null, 2))}</pre></details>
 	`;
 
 	const copyBtn = entry.querySelector(".copy-btn");
 	if (copyBtn) {
 		copyBtn.addEventListener("click", () => {
 			navigator.clipboard?.writeText(eventId).then(() => {
-				copyBtn.textContent = "Copied!";
+				copyBtn.textContent = "Copied";
 				setTimeout(() => { copyBtn.textContent = "Copy ID"; }, 1500);
 			});
 		});
@@ -334,6 +310,11 @@ function appendLogEntry({ eventName, eventId, status, details, error }) {
 
 	els.eventLog.prepend(entry);
 	refreshCookiePills();
+}
+
+/** Show the text of an empty event list. */
+function renderEmptyLog() {
+	els.eventLog.innerHTML = '<p class="empty">Nothing yet. Send an event to see its ID and data here.</p>';
 }
 
 function escapeHtml(str) {
@@ -351,10 +332,10 @@ function dispatchEvent({ eventName, eventKind = "standard", customData = {}, eve
 		appendLogEntry({
 			eventName,
 			eventId,
-			status: "Pixel not loaded",
-			error: "Meta Pixel script is not active. Paste your snippet into the editor above and click 'Apply & Run Script'.",
+			status: "Not sent",
+			error: "No pixel is running. Add your code on the Pixel setup page.",
 		});
-		showFeedback("Pixel script not loaded. Apply snippet above first.", "error");
+		showFeedback("Not sent. No pixel is running: add your code on the Pixel setup page.", "error");
 		return;
 	}
 
@@ -367,11 +348,12 @@ function dispatchEvent({ eventName, eventKind = "standard", customData = {}, eve
 			status: `fbq('${method}', '${eventName}')`,
 			details: { method, eventName, customData },
 		});
+		showFeedback(`${eventName} sent.`, "success");
 	} catch (err) {
 		appendLogEntry({
 			eventName,
 			eventId,
-			status: "Execution error",
+			status: "Failed",
 			error: err.message,
 		});
 	}
@@ -384,23 +366,8 @@ function renderStandardEvents(filterCategory = "all") {
 		: STANDARD_EVENTS.filter((e) => e.category === filterCategory);
 
 	for (const evt of list) {
-		const card = document.createElement("div");
-		card.className = "event-card";
-		card.setAttribute("role", "button");
-		card.setAttribute("tabindex", "0");
-		card.dataset.category = evt.category;
-		card.innerHTML = `
-			<div class="event-card-content">
-				<div class="event-card-top">
-					<span class="event-category-tag tag-${escapeHtml(evt.category)}">${escapeHtml(evt.categoryLabel)}</span>
-				</div>
-				<div class="event-card-title">${escapeHtml(evt.name)}</div>
-				<div class="event-card-desc">${escapeHtml(evt.summary)}</div>
-			</div>
-			<div class="event-card-footer">
-				<span class="event-card-arrow">Fire &rarr;</span>
-			</div>
-		`;
+		const row = document.createElement("li");
+		row.innerHTML = `<span><strong>${escapeHtml(evt.name)}</strong><small>${escapeHtml(evt.summary)}</small></span><button type="button" class="link" aria-label="Send ${escapeHtml(evt.name)}">Send</button>`;
 
 		const trigger = () => {
 			els.editorEventName.value = evt.name;
@@ -414,34 +381,8 @@ function renderStandardEvents(filterCategory = "all") {
 			});
 		};
 
-		card.addEventListener("click", trigger);
-		card.addEventListener("keydown", (e) => {
-			if (e.key === "Enter" || e.key === " ") {
-				e.preventDefault();
-				trigger();
-			}
-		});
-		els.eventsGrid.appendChild(card);
-	}
-}
-
-function bindTabs() {
-	const tabs = document.querySelectorAll(".nav-tab");
-	const panels = document.querySelectorAll(".tab-panel");
-	for (const tab of tabs) {
-		tab.addEventListener("click", () => {
-			const targetId = tab.dataset.tab;
-			for (const t of tabs) {
-				const active = t === tab;
-				t.classList.toggle("is-active", active);
-				t.setAttribute("aria-selected", String(active));
-			}
-			for (const p of panels) {
-				const active = p.id === targetId;
-				p.classList.toggle("is-active", active);
-				p.hidden = !active;
-			}
-		});
+		row.querySelector("button").addEventListener("click", trigger);
+		els.eventsGrid.appendChild(row);
 	}
 }
 
@@ -449,8 +390,7 @@ function bindCategoryFilters() {
 	const chips = document.querySelectorAll(".category-filters .chip");
 	for (const chip of chips) {
 		chip.addEventListener("click", () => {
-			for (const c of chips) c.classList.remove("is-active");
-			chip.classList.add("is-active");
+			for (const c of chips) c.setAttribute("aria-pressed", String(c === chip));
 			renderStandardEvents(chip.dataset.filter);
 		});
 	}
@@ -526,7 +466,7 @@ function wireEvents() {
 	els.btnApplyScript.addEventListener("click", () => {
 		const snippet = els.pixelScriptInput.value.trim();
 		if (!snippet) {
-			showFeedback("Paste your Meta Pixel snippet (<script>...) first.", "error");
+			showFeedback("Paste your Meta Pixel code first.", "error");
 			return;
 		}
 		localStorage.setItem(SCRIPT_STORAGE_KEY, snippet);
@@ -539,23 +479,23 @@ function wireEvents() {
 		const oldScript = document.getElementById("dynamic-meta-pixel");
 		if (oldScript) oldScript.remove();
 		updatePixelStatus(null);
-		showFeedback("Cleared stored Meta Pixel script.", "info");
+		showFeedback(isPixelRunning() ? "Cleared. The pixel still runs until you reload this page." : "Cleared.", "info");
 	});
 
 	if (els.btnSampleScript) {
 		els.btnSampleScript.addEventListener("click", () => {
 			const template = `<!-- Meta Pixel Code -->\n<script>\n!function(f,b,e,v,n,t,s)\n{if(f.fbq)return;n=f.fbq=function(){n.callMethod?\nn.callMethod.apply(n,arguments):n.queue.push(arguments)};\nif(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';\nn.queue=[];t=b.createElement(e);t.async=!0;\nt.src=v;s=b.getElementsByTagName(e)[0];\ns.parentNode.insertBefore(t,s)}(window, document,'script',\n'https://connect.facebook.net/en_US/fbevents.js');\nfbq('init', '123456789012345');\nfbq('track', 'PageView');\n<\/script>`;
 			els.pixelScriptInput.value = template;
-			showFeedback("Demo template loaded. Click 'Apply & Run Script' to activate.", "info");
+			showFeedback("Demo code is ready. Press Apply and run to start it.", "info");
 		});
 	}
 
 	document.getElementById("btn-fire-all").addEventListener("click", async () => {
 		if (!window.fbq) {
-			showFeedback("Please apply your Meta Pixel snippet first.", "error");
+			showFeedback("Not sent. No pixel is running: add your code on the Pixel setup page.", "error");
 			return;
 		}
-		showFeedback("Firing all 18 standard events...", "info");
+		showFeedback(`Sending ${STANDARD_EVENTS.length} events…`, "info");
 		for (const evt of STANDARD_EVENTS) {
 			dispatchEvent({
 				eventName: evt.name,
@@ -564,7 +504,7 @@ function wireEvents() {
 			});
 			await new Promise((resolve) => setTimeout(resolve, 180));
 		}
-		showFeedback("Dispatched all 18 standard events successfully.", "success");
+		showFeedback(`Sent ${STANDARD_EVENTS.length} events.`, "success");
 	});
 
 	document.getElementById("btn-fire-editor").addEventListener("click", () => {
@@ -574,7 +514,7 @@ function wireEvents() {
 			try {
 				parsedCustomData = JSON.parse(rawJson);
 			} catch (err) {
-				showFeedback(`Invalid custom_data JSON: ${err.message}`, "error");
+				showFeedback(`Not sent. The custom data is not valid JSON: ${err.message}`, "error");
 				return;
 			}
 		}
@@ -592,7 +532,7 @@ function wireEvents() {
 			els.editorEventName.value = "CustomMilestone";
 		}
 		els.editorCustomData.value = JSON.stringify({ milestone_level: 2, badge_unlocked: "pro_tester" }, null, 2);
-		showFeedback("Custom event preset configured.", "info");
+		showFeedback("A custom event is filled in. Press Send event.", "info");
 	});
 
 	els.leadForm.addEventListener("submit", async (e) => {
@@ -612,7 +552,7 @@ function wireEvents() {
 			window.fbq("track", eventName, customData, { eventID: eventId });
 		}
 
-		let submitStatus = `fbq('${eventName}') sent`;
+		const pixelStatus = isPixelRunning() ? `fbq('track', '${eventName}')` : "No pixel is running";
 		let submitError = null;
 		try {
 			const formFields = Object.fromEntries(fd.entries());
@@ -636,9 +576,9 @@ function wireEvents() {
 		}
 
 		appendLogEntry({
-			eventName: `Form Submit &bull; ${eventName}`,
+			eventName: `Lead form: ${eventName}`,
 			eventId,
-			status: submitError ? "Form API Error" : `${submitStatus} + Stored`,
+			status: submitError ? "The form was not accepted" : `Form accepted. ${pixelStatus}`,
 			details: {
 				formEvent: eventName,
 				pixelActive: Boolean(window.fbq),
@@ -646,16 +586,19 @@ function wireEvents() {
 			},
 			error: submitError,
 		});
+		if (submitError) showFeedback(`The form was not accepted: ${submitError}`, "error");
+		else if (isPixelRunning()) showFeedback(`Form accepted and ${eventName} sent.`, "success");
+		else showFeedback(`Form accepted. ${eventName} was not sent, because no pixel is running.`);
 	});
 
 	document.getElementById("btn-sync-user-data").addEventListener("click", () => {
 		if (!window.fbq || !detectedPixelId) {
-			showFeedback("Pixel script must be loaded with an initialized Pixel ID first.", "error");
+			showFeedback("No pixel ID is known. Add your code on the Pixel setup page.", "error");
 			return;
 		}
 		const userData = readFormUserData();
 		window.fbq("init", detectedPixelId, userData);
-		showFeedback("Synchronized form fields to Meta Pixel Advanced Matching.", "success");
+		showFeedback("The pixel now uses these fields as matching data.", "success");
 	});
 
 	for (const id of ["funnel-product-id", "funnel-product-name", "funnel-category", "funnel-price", "funnel-currency"]) {
@@ -675,7 +618,7 @@ function wireEvents() {
 	}
 
 	document.getElementById("btn-clear-log").addEventListener("click", () => {
-		els.eventLog.innerHTML = '<div class="empty-state"><div class="empty-icon"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20h.01"></path><path d="M7 20v-4"></path><path d="M12 20v-8"></path><path d="M17 20V8"></path><path d="M22 4v16"></path></svg></div><p>Log cleared.</p><small>Trigger any event to resume real-time signal stream.</small></div>';
+		renderEmptyLog();
 		eventCounter = 0;
 		if (els.logCountBadge) els.logCountBadge.textContent = "0";
 	});
@@ -742,8 +685,8 @@ function wireArchitectureDiagram() {
 		"capi-ingest": {
 			tier: "Meta Cloud",
 			title: "Meta Graph API (Conversions API)",
-			desc: "Meta's enterprise endpoint graph.facebook.com/v21.0/{dataset_id}/events accepts authenticated JSON payloads via Bearer tokens, providing server-level delivery reliability unaffected by ad blockers.",
-			keys: "POST /v21.0/{dataset_id}/events",
+			desc: "Meta's enterprise endpoint graph.facebook.com/{version}/{dataset_id}/events accepts authenticated JSON payloads via Bearer tokens, providing server-level delivery reliability unaffected by ad blockers.",
+			keys: "POST /{version}/{dataset_id}/events",
 			window: "Direct Server-to-Server",
 			cookies: "_fbp and _fbc in user_data",
 			privacy: "TLS 1.3 Encrypted Transit",
@@ -769,7 +712,7 @@ function wireArchitectureDiagram() {
 	};
 
 	for (const nodeEl of document.querySelectorAll(".diagram-node")) {
-		nodeEl.addEventListener("click", () => {
+		const select = () => {
 			const key = nodeEl.dataset.node;
 			const info = nodeDetails[key];
 			if (!info) return;
@@ -784,35 +727,25 @@ function wireArchitectureDiagram() {
 				inspector.querySelector("#arch-info-tier").textContent = info.tier;
 				inspector.querySelector("#arch-info-title").textContent = info.title;
 				inspector.querySelector("#arch-info-desc").textContent = info.desc;
-				const metaGrid = inspector.querySelector(".arch-meta-grid");
-				if (metaGrid) {
-					metaGrid.innerHTML = `
-						<div class="meta-card">
-							<span class="meta-label">Primary Keys</span>
-							<code class="meta-code">${escapeHtml(info.keys)}</code>
-						</div>
-						<div class="meta-card">
-							<span class="meta-label">Timing</span>
-							<code class="meta-code">${escapeHtml(info.window)}</code>
-						</div>
-						<div class="meta-card">
-							<span class="meta-label">Identifier Handling</span>
-							<code class="meta-code">${escapeHtml(info.cookies)}</code>
-						</div>
-						<div class="meta-card">
-							<span class="meta-label">Privacy &amp; Security</span>
-							<code class="meta-code">${escapeHtml(info.privacy)}</code>
-						</div>
-					`;
-				}
+				const facts = [["Primary keys", info.keys], ["Timing", info.window], ["Identifiers", info.cookies], ["Privacy and security", info.privacy]];
+				inspector.querySelector(".arch-meta-grid").innerHTML = facts
+					.map(([label, value]) => `<div><dt>${label}</dt><dd>${escapeHtml(value)}</dd></div>`)
+					.join("");
 			}
+		};
+		nodeEl.addEventListener("click", select);
+		nodeEl.addEventListener("keydown", (event) => {
+			if (event.key !== "Enter" && event.key !== " ") return;
+			event.preventDefault();
+			select();
 		});
 	}
 }
 
 function initOnStartup() {
 	renderStandardEvents();
-	bindTabs();
+	renderEmptyLog();
+	updatePixelStatus();
 	bindCategoryFilters();
 	bindPresetLinks();
 	wireEvents();
@@ -827,7 +760,7 @@ function initOnStartup() {
 	const embeddedId = extractPixelId(headCode);
 	if (embeddedId || (window.fbq && typeof window.fbq === "function")) {
 		updatePixelStatus(embeddedId);
-		showFeedback(embeddedId ? `Meta Pixel ${embeddedId} detected from <head>.` : "Meta Pixel script detected in page.", "success");
+		showFeedback(embeddedId ? `Pixel ${embeddedId} is running, from the code in this page.` : "A pixel is running, from the code in this page.", "success");
 		return;
 	}
 
@@ -838,6 +771,10 @@ function initOnStartup() {
 	}
 }
 
+const webhookLab = initWebhookLab();
+initPages((page) => {
+	updatePixelStrip(isPixelRunning());
+	webhookLab.onPageOpen(page.id);
+});
 initOnStartup();
-initWebhookLab();
 initAudienceLab();

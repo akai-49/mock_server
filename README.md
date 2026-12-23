@@ -1,31 +1,40 @@
-# Meta Pixel & Dataset Test Lab
+# MSuite Test Lab
 
-Standalone web app (runs locally on Node.js or on **Cloudflare Workers + Static Assets**) to test:
-- **Direct Meta Pixel script integration (`<script>...</script>`)**: Paste your official Meta Pixel snippet directly into `<head>` or into the on-page script box. No manual Pixel ID or API Token form fields on the website.
-- **Automatic detection**: Detects `fbq`, extracts the Pixel ID, initializes cookies (`_fbp`, `_fbc`), and enables Advanced Matching.
-- **All 18 Meta Standard Events & Custom Events**: Click any event tile (`PageView`, `ViewContent`, `AddToCart`, `Purchase`, `Lead`, `Subscribe`, etc.) or fire all 18 events with one click.
-- **Form Submission**: Real HTML form submission (`POST /api/form-submit`) triggering Meta `Lead` / `CompleteRegistration` / `Contact` events with semantic form inputs for the Event Setup Tool.
-- **E-Commerce Funnel & Microdata**: Step through the shopping funnel with live Schema.org `Product` microdata tags on the page.
-- **Live Event Log**: Inspect all event fires, event IDs, and custom data payloads in real time.
+One website to test the Meta Pixel, Meta audiences, webhooks and sign-in codes. It runs on your computer with Node.js, or hosted on Vercel or Cloudflare Workers. It has no build step.
 
-## Other tools in this repo
+## Pages
 
-- [otp_login_check](otp_login_check/README.md): a local website that signs in with a one-time code from the `auth` app.
-  It is not part of the hosted app.
+The sidebar on the left opens every tool. Each page has its own address, so you can bookmark it.
 
-## Run Locally (Node.js)
+| Group | Page | Address | Use it to |
+|---|---|---|---|
+| Meta | Pixel setup | `/#setup` | Paste your Meta Pixel code once, and see the pixel ID and the `_fbp` and `_fbc` cookies |
+| Meta | Events | `/#events` | Send any of the 18 standard events, all of them, or your own |
+| Meta | Lead form | `/#form` | Submit a real form (`POST /api/form-submit`) with its event and Advanced Matching data |
+| Meta | Shop funnel | `/#funnel` | Walk one product from search to purchase, with live Schema.org `Product` data |
+| Meta | How it works | `/#how` | See how a browser event and a server event reach Meta and count once |
+| Meta | Audience scenarios | `/#audiences` | Check website audiences with made-up visitors |
+| Webhooks | Receive | `/#receive` | Capture requests at your own URL, check signatures and find duplicates |
+| Webhooks | Send | `/#send` | Send signed requests to an MSuite inbound URL |
+| Webhooks | Mentions | `/#mentions` | See who tagged you, from the captured requests |
+| Sign-in | OTP codes | `/otp.html` | Sign in with a one-time code from the `auth` app. Local only: see [otp_login_check](otp_login_check/README.md) |
+
+The strip at the top of each page says if the page sends something out. Amber: it does. Blue-grey: it does not.
+
+OTP codes is a separate document, so that a pasted Meta Pixel never runs where a phone number and a code are typed.
+
+## Run locally
 
 ```bash
-cd /Users/abhishek/Frappe/meta-capi-test-site
-PORT=4321 npm start
+cd /Users/abhishek/Frappe/mock_server
+npm start          # http://localhost:4321, or set PORT. OTP codes are practice codes: nothing is sent.
+npm run otp        # http://localhost:8012, on this computer only. OTP codes are real messages.
 ```
 
-Open `http://localhost:4321`.
+## Add the Meta Pixel code
 
-## How to Add the Meta Pixel Script
-
-1. **Option A (In the UI)**: Open `http://localhost:4321`, paste your `<!-- Meta Pixel Code --> <script>...</script>` into the "Meta Pixel Script" box, and click **Apply & Run Script**. (Saved in browser storage so it persists across refreshes).
-2. **Option B (Direct in HTML)**: Paste your snippet inside `<head>` in `public/index.html` under the `<!-- META PIXEL BASE SCRIPT -->` comment. The site detects it automatically on load.
+- **On the page**: open **Pixel setup**, paste your code and press **Apply and run**. The browser saves it for the next visit.
+- **In the file**: paste it inside `<head>` in `public/index.html`, under the `META PIXEL BASE SCRIPT` comment.
 
 ## Host on Vercel
 
@@ -41,33 +50,23 @@ npx vercel --prod
 Uses [wrangler.jsonc](wrangler.jsonc) and [worker.js](worker.js) with Cloudflare Workers Static Assets (`./public/`):
 
 ```bash
-cd /Users/abhishek/Frappe/meta-capi-test-site
+cd /Users/abhishek/Frappe/mock_server
 npm run cf:dev       # Local Workers runtime preview
 npm run cf:dry-run   # Validate bundle + config without deploying
 npx wrangler login   # Authenticate with Cloudflare once
 npm run cf:deploy    # Deploy to *.workers.dev (or custom domain)
 ```
 
-## Features
-
-- **Direct Meta Pixel script integration (`<script>...</script>`)**: Paste your official Meta Pixel snippet directly into `<head>` or into the on-page script box. No manual Pixel ID or API Token form fields on the website.
-- **Automatic detection**: Detects `fbq`, extracts the Pixel ID, initializes cookies (`_fbp`, `_fbc`), and enables Advanced Matching.
-- **All 18 Meta Standard Events & Custom Events**: Click any event tile (`PageView`, `ViewContent`, `AddToCart`, `Purchase`, `Lead`, `Subscribe`, etc.) or fire all 18 events with one click.
-- **Dual-Signal Architecture & Deduplication Pipeline**: Visual interactive SVG diagram created with `diagram-design` principles illustrating the 3-zone lifecycle (Client Browser, Cloudflare/Vercel Edge Ingestion, Meta Cloud 48h Deduplication Engine).
-- **Form Submission**: Real HTML form submission (`POST /api/form-submit`) triggering Meta `Lead` / `CompleteRegistration` / `Contact` events with semantic form inputs for the Event Setup Tool.
-- **E-Commerce Funnel & Microdata**: Step through the shopping funnel with live Schema.org `Product` microdata tags on the page.
-- **Live Event Log**: Inspect all event fires, event IDs, and custom data payloads in real time with copyable `event_id`s.
-
 ## Tests
 
 ```bash
-cd /Users/abhishek/Frappe/meta-capi-test-site
+cd /Users/abhishek/Frappe/mock_server
 npm test
 ```
 
 ## Webhook Lab
 
-Three additional tabs — **Webhook Receiver**, **Inbound Sender**, and **Mentions** — turn this app into a shared hosted webhook test bench for MSuite outbound and inbound flows.
+The **Receive**, **Send** and **Mentions** pages turn this app into a shared hosted webhook test bench for MSuite outbound and inbound flows.
 
 ### Vercel + Upstash Redis Setup
 
@@ -86,29 +85,29 @@ Vercel serverless instances do not share process memory across invocations, so h
 
 When `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are not set (such as local `npm start` and `npm test`), `store.js` automatically falls back to an in-memory `Map`.
 
-### Outbound Tests (Webhook Receiver tab)
+### Outbound tests (Receive page)
 
-1. Open the **Webhook Receiver** tab. A private bucket ID is generated and saved in `localStorage` (click **New bucket** anytime for a fresh one).
-2. Copy your **Public Capture URL** (`https://<host>/hook/<bucket>`, any sub-path and HTTP method accepted).
+1. Open **Receive**. A private bucket ID is generated and saved in `localStorage` (click **New bucket** anytime for a fresh one).
+2. Copy your **Capture URL** (`https://<host>/hook/<bucket>`, any sub-path and HTTP method accepted).
 3. Point your MSuite **Send Webhook** step at that URL.
-4. Optionally configure **Reply Status**, **Delay**, `fail_next` (returns `503` N times), `drop_next` (drops socket in Node, returns `504` on Workers), **Reply Body**, and **Signing Secret** (`X-MSuite-Signature` = hex HMAC-SHA256 of `${X-MSuite-Timestamp}.${rawBody}`).
-5. Inspect incoming requests in real time, verify HMAC signatures, and check the **Idempotency Keys** panel for `DUPLICATE` deliveries.
+4. Optionally open **How this URL answers** and set **Reply status**, **Delay in seconds**, **Fail the next** (returns `503` N times), **Drop the next** (drops the socket in Node, returns `504` on Workers), **Reply body**, and **Signing secret** (`X-MSuite-Signature` = hex HMAC-SHA256 of `${X-MSuite-Timestamp}.${rawBody}`).
+5. Inspect incoming requests in real time, verify HMAC signatures, and check **Idempotency keys** for duplicate deliveries.
 
-### Inbound Tests (Inbound Sender tab)
+### Inbound tests (Send page)
 
-1. Open the **Inbound Sender** tab.
-2. Enter your public MSuite **Inbound URL**, choose **MSuite Signature (HMAC-SHA256)** or **Bearer Token**, supply the secret, and edit the JSON payload.
-3. Choose **Repeat Count (N)** and whether to reuse the **SAME** `X-MSuite-Idempotency-Key` or generate a **new** one each time, then click **Send Webhook** (proxied via `POST /api/webhook/send`, which blocks loopback/private/local hosts).
-4. For local targets (such as `lemnia.localhost`), click **Copy curl** — the signature is computed locally in the browser with WebCrypto and the secret is never sent to this server.
+1. Open **Send**.
+2. Enter your public MSuite **Inbound URL**, choose **MSuite signature** (HMAC-SHA256) or **Bearer token**, supply the secret, and edit the JSON payload.
+3. Choose **Times to send** and whether each repeat uses the same `X-MSuite-Idempotency-Key` or a new one, then press **Send webhook** (proxied via `POST /api/webhook/send`, which blocks loopback/private/local hosts).
+4. For local targets (such as `lemnia.localhost`), press **Copy as curl**: the signature is computed locally in the browser with WebCrypto and the secret is never sent to this server.
 
-### Mentions Tab (Who Tagged Us)
+### Mentions page
 
-1. Open the **Mentions** tab. It shares the active bucket and polling state with **Webhook Receiver** (respecting **Pause** / **Resume**).
-2. **What it shows**: Extracts MSuite Social Mention snapshots (direct or wrapped in `doc`, `data`, `record`, `payload`, or `message.doc`), deduplicates by `dedupe_key`, and groups mentions by user (`username`, falling back to `sender_id` or `(unknown)`) with summary cards (total mentions, unique users, top tagger, by type), filters (interaction type, platform, search), sort options, and expandable rows showing each mention's text, type, timestamp, and safe `http:`/`https:` link.
-3. **Field map**: Expand **Field names (dotted path mapping)** to customize the dotted JSON paths for non-standard payload shapes; saved per bucket in `localStorage`.
+1. Open **Mentions**. It shares the active bucket and polling state with **Receive** (respecting **Pause** / **Resume**).
+2. **What it shows**: Extracts MSuite Social Mention snapshots (direct or wrapped in `doc`, `data`, `record`, `payload`, or `message.doc`), deduplicates by `dedupe_key`, and groups mentions by user (`username`, falling back to `sender_id` or `(unknown)`) with totals (mentions, people, most active, types), filters (interaction type, platform, search), sort options, and expandable rows showing each mention's text, type, timestamp, and safe `http:`/`https:` link.
+3. **Field map**: Open **Field names** to customize the dotted JSON paths for non-standard payload shapes; saved per bucket in `localStorage`.
 4. **CSV export**: Click **Download CSV** to export the grouped mentions with RFC-4180 quoting and spreadsheet formula-injection neutralization (`'`).
 5. **Test-request toggle**: Requests with `X-MSuite-Test: true` are excluded by default; check **Include test requests** to include them.
-6. **Limits**: `GET /api/webhook/requests` returns at most `MAX_REQUESTS_PER_BUCKET` (default `200`) requests per bucket; older requests are dropped and the tab displays the active limit.
+6. **Limits**: `GET /api/webhook/requests` returns at most `MAX_REQUESTS_PER_BUCKET` (default `200`) requests per bucket; older requests are dropped and the page shows the limit.
 
 ### Limits & Security
 
@@ -119,20 +118,20 @@ When `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are not set (such a
 
 ## Audience Scenarios
 
-The **Audience Scenarios** tab checks MSuite website audiences (the `LIVE TEST · …` audiences) against real Conversions API events.
+The **Audience scenarios** page checks MSuite website audiences (the `LIVE TEST · …` audiences) against real Conversions API events.
 
 - One made-up visitor per scenario (`aud-<runId>-<key>@example.com`, same `external_id`), with the events that should put that visitor in or keep them out of one audience. The scenario list and expected results are in `public/audience-scenarios.js`. The events are built in `scenarios.js`.
-- **Preview (dry run)** builds the batch, shows the payload and sends nothing. **Send to Meta** posts one batch to the dataset after a confirmation.
+- **Preview** builds the batch, shows the payload and sends nothing. **Send to Meta** posts one batch to the dataset after a confirmation.
 - Route: `POST /api/capi/audience-scenarios` with `{ datasetId, accessToken?, siteUrl, runId?, dryRun? }`. `dryRun` must be `true` or `false`. A blank user agent gets a fixed one, because Meta needs it on website events. Network failures return 502. The response never contains the token.
 - Without a token in the body, the server uses `META_CAPI_ACCESS_TOKEN` only for dataset IDs listed in `META_CAPI_ALLOWED_DATASET_IDS` (comma-separated). This stops a hosted copy from spending the token on any dataset.
 - The events are real (no `test_event_code`), because Meta does not use test events for audiences. They appear in the dataset's event history.
 - Each run uses a new run ID, so new visitors never mix with older runs.
 
 Limits:
-- Meta adds only people it can match to a Facebook or Instagram account. Made-up `example.com` visitors can stay unmatched, and Meta shows small audiences as "Below 1000". The tab proves that the events arrive with the right fields (check **Events Manager → Overview**). To see real membership, send events for real, consenting people.
+- Meta adds only people it can match to a Facebook or Instagram account. Made-up `example.com` visitors can stay unmatched, and Meta shows small audiences as "Below 1000". The page proves that the events arrive with the right fields (check **Events Manager → Overview**). To see real membership, send events for real, consenting people.
 - Events must be less than 7 days old. Audiences can take a few hours to update.
 
 ```bash
-META_CAPI_ACCESS_TOKEN=... META_CAPI_ALLOWED_DATASET_IDS=<dataset id> PORT=4321 npm start   # or paste the token in the tab
+META_CAPI_ACCESS_TOKEN=... META_CAPI_ALLOWED_DATASET_IDS=<dataset id> PORT=4321 npm start   # or paste the token on the page
 node --test tests/audience-scenarios.test.js
 ```

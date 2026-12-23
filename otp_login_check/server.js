@@ -1,24 +1,21 @@
 /**
- * A local website that signs a person in with a code from the `auth` app, as an outside site does: the browser talks
- * to this server, and only this server calls auth.api.v1.codes, with its API key.
+ * The server side of the OTP codes page. It signs a person in with a code from the `auth` app, as an outside site
+ * does: the browser talks to this server, and only this server calls auth.api.v1.codes, with its API key.
  *
- * It runs on this computer only, calls an auth on this computer only, and sends codes only to the numbers listed in
- * ALLOWED_PHONES. Real mode sends real messages; `--fake` uses fake_auth.js and sends nothing.
+ * It answers this computer only, calls an auth on this computer only, and sends codes only to the numbers listed in
+ * ALLOWED_PHONES. Real codes send real messages; practice codes use fake_auth.js and send nothing.
  */
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
 import http from "node:http";
-import { fileURLToPath } from "node:url";
 import { createFakeAuth } from "./fake_auth.js";
 
-const HERE = "127.0.0.1";
+export const HERE = "127.0.0.1";
 const DEFAULT_PORT = 8012;
 const AUTH_TIMEOUT_MS = 10_000;
 const MAX_BODY_BYTES = 4096;
-const FAKE_CODE = "246810";
+const PRACTICE_CODE = "246810";
 const E164 = /^\+[1-9][0-9]{7,14}$/;
-const METHODS = { "/api/send": "send_code", "/api/verify": "verify_code" };
-const PAGE = readFileSync(new URL("./index.html", import.meta.url), "utf8");
+const METHODS = { "/api/otp/send": "send_code", "/api/otp/verify": "verify_code" };
 
 /** Whether a host name can only mean this computer. */
 function isLocal(hostname) {
@@ -50,6 +47,7 @@ export function readConfig(env) {
     throw new Error("ALLOWED_PHONES must be numbers with a plus and a country code, separated by commas.");
   }
   return {
+    mode: "real",
     port,
     authUrl,
     apiKey: required("AUTH_API_KEY"),
@@ -117,15 +115,23 @@ async function askAuth(config, method, fields) {
   );
 }
 
-/** Whether a post comes from our own page, not from another website open in the same browser. */
+/**
+ * Whether a request comes from our own page: not from another website open in the same browser, and not through a
+ * tunnel that makes the lab public to receive webhooks.
+ */
 function isFromOurPage({ headers }) {
   const host = headers.host ?? "";
   const url = URL.canParse(`http://${host}`) ? new URL(`http://${host}`) : null;
   return (
     Boolean(url && isLocal(url.hostname)) &&
-    (headers.origin === undefined || headers.origin === `http://${host}`) &&
-    (headers["content-type"] ?? "").split(";")[0].trim() === "application/json"
+    headers["x-forwarded-for"] === undefined &&
+    (headers.origin === undefined || headers.origin === `http://${host}`)
   );
+}
+
+/** Whether a request says that it carries JSON. Another website can't say so without our permission. */
+function isJson({ headers }) {
+  return (headers["content-type"] ?? "").split(";")[0].trim() === "application/json";
 }
 
 /** The JSON object a request carries, or null if it is too big or isn't one. */
@@ -146,8 +152,7 @@ async function readObject(request) {
 }
 
 /** Check one post and pass it to auth. */
-async function handle(config, method, request) {
-  if (!isFromOurPage(request)) return refusal(403, "FORBIDDEN", "Only this site's own page may ask.");
+async function passToAuth(config, method, request) {
   const body = await readObject(request);
   const names = method === "send_code" ? ["phone", "channel"] : ["phone", "code", "channel"];
   if (!body || !names.every((name) => typeof body[name] === "string")) {
@@ -165,52 +170,34 @@ async function handle(config, method, request) {
   return askAuth(config, method, fields);
 }
 
-/** The website. `config` is readConfig's; `allowedPhones` null means any number, for the fake auth only. */
-export function createSite(config) {
-  const page = PAGE.replaceAll("{{AUTH}}", config.label ?? config.authUrl.host);
-  return http.createServer(async (request, response) => {
-    const common = { "cache-control": "no-store", "x-frame-options": "DENY", "x-content-type-options": "nosniff" };
-    const method = Object.hasOwn(METHODS, request.url) ? METHODS[request.url] : null;
-    if (request.method === "GET" && request.url === "/") {
-      response.writeHead(200, { ...common, "content-type": "text/html; charset=utf-8" }).end(page);
-      return;
-    }
-    const { status, body } =
-      request.method === "POST" && method
-        ? await handle(config, method, request).catch(() => refusal(400, "BAD_REQUEST", "The request was cut off."))
-        : refusal(404, "NOT_FOUND", "There is nothing here.");
-    response.writeHead(status, { ...common, "content-type": "application/json" }).end(JSON.stringify(body));
-  });
+/**
+ * Answer a request under /api/otp/. `config` is readConfig's or practiceConfig's; `allowedPhones` null means any
+ * number, for practice only. Resolves to `{status, body}`.
+ */
+export async function handleOtp(config, request) {
+  const forbidden = refusal(403, "FORBIDDEN", "Only the lab's own page, on this computer, may ask.");
+  if (!isFromOurPage(request)) return forbidden;
+  if (request.method === "GET" && request.url === "/api/otp/status") {
+    const { mode, authUrl, practiceCode } = config;
+    return { status: 200, body: practiceCode ? { mode, practice_code: practiceCode } : { mode, auth: authUrl.host } };
+  }
+  if (request.method !== "POST" || !Object.hasOwn(METHODS, request.url)) {
+    return refusal(404, "NOT_FOUND", "There is nothing here.");
+  }
+  if (!isJson(request)) return forbidden;
+  try {
+    return await passToAuth(config, METHODS[request.url], request);
+  } catch {
+    return refusal(400, "BAD_REQUEST", "The request was cut off.");
+  }
 }
 
-/** Settings for `--fake`: a fake auth on a free port, which any number may use. */
-async function fakeConfig(env) {
+/** Settings for practice codes: a fake auth on a free port, which any number may use. Its server is `auth`. */
+export async function practiceConfig() {
   const [apiKey, apiSecret] = [randomBytes(8).toString("hex"), randomBytes(8).toString("hex")];
-  const auth = createFakeAuth({ code: FAKE_CODE, apiKey, apiSecret });
+  const auth = createFakeAuth({ code: PRACTICE_CODE, apiKey, apiSecret });
   await new Promise((done) => auth.listen(0, HERE, done));
   const AUTH_URL = `http://localhost:${auth.address().port}`;
-  const config = readConfig({ PORT: env.PORT, AUTH_URL, AUTH_API_KEY: apiKey, AUTH_API_SECRET: apiSecret });
-  return { ...config, allowedPhones: null, label: `fake auth: nothing is sent, the code is ${FAKE_CODE}` };
-}
-
-/** Start the site from the command line. */
-async function main() {
-  const fake = process.argv.includes("--fake");
-  const config = fake ? await fakeConfig(process.env) : readConfig(process.env);
-  const site = createSite(config);
-  site.on("error", (failed) => {
-    console.error(failed.code === "EADDRINUSE" ? `Port ${config.port} is in use.` : failed.message);
-    process.exit(1);
-  });
-  site.listen(config.port, HERE, () => {
-    console.log(`OTP mock site: http://localhost:${config.port}`);
-    console.log(fake ? config.label : `Real messages, through ${config.authUrl.host}, to ${config.allowedPhones.size} allowed number(s).`);
-  });
-}
-
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  main().catch((failed) => {
-    console.error(failed.message);
-    process.exit(1);
-  });
+  const config = readConfig({ AUTH_URL, AUTH_API_KEY: apiKey, AUTH_API_SECRET: apiSecret });
+  return { ...config, mode: "practice", practiceCode: PRACTICE_CODE, allowedPhones: null, auth };
 }

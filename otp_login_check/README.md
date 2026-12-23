@@ -1,43 +1,45 @@
-# OTP mock site
+# OTP codes
 
-A small website that signs a person in with a one-time code from the `auth` app. It calls `auth` from outside, server
-to server, as the makers site does. Use it to test `auth.api.v1.codes` with no other app.
+The **OTP codes** page of the test lab signs a person in with a one-time code from the `auth` app. The lab's server
+calls `auth` from outside, server to server, as the makers site does. Use it to test `auth.api.v1.codes` with no other
+app. This folder has the server side. The page is `public/otp.html`.
 
-It runs only on your computer, at `http://localhost:8012`. It is not part of the hosted app in this repo.
+It works only on your own computer. The hosted copies of the lab have no OTP routes, and a request that comes through a
+tunnel such as ngrok is refused.
 
-## Run it with the fake auth
+## Practice codes
 
 This sends nothing and needs no Frappe site.
 
 ```bash
 cd /Users/abhishek/Frappe/mock_server
-npm run otp:fake
+npm start
 ```
 
-The page shows the code to type. Any number works, for example `+919876543210`. Two endings fail on purpose:
+Open `http://localhost:4321/otp.html`. The page shows the code to type. Any number works, for example `+919876543210`. Two endings fail on purpose:
 
 | Number ends in | You get |
 |---|---|
 | `429` | `CODE_LIMITED` |
 | `503` | `CODE_PROVIDER_UNAVAILABLE` |
 
-## Run it with a real local auth
+## Real codes from a local auth
 
 **This sends real messages.**
 
 1. On the local Frappe site, create an integration user with the role **Auth Code Client**. Generate its API key.
 2. Copy `.env.example` to `.env` and fill it in. Git ignores `.env`.
 3. Start the Frappe site.
-4. Run `npm run otp`.
+4. Run `npm run otp`. Open `http://localhost:8012/otp.html`. The strip at the top is amber.
 
 | Setting | Meaning |
 |---|---|
-| `AUTH_URL` | The local site, for example `http://flavorz.localhost:8002`. The tool refuses any other computer, so it cannot reach production. |
+| `AUTH_URL` | The local site, for example `http://flavorz.localhost:8002`. The lab refuses any other computer, so it cannot reach production. |
 | `AUTH_API_KEY`, `AUTH_API_SECRET` | The integration user's key. The browser never gets it. |
 | `ALLOWED_PHONES` | The only numbers that can get a code, separated by commas. If it is empty, no number can. |
 | `PORT` | Optional. The default is 8012. |
 
-Restart the tool after you change `.env`.
+Restart the lab after you change `.env`.
 
 ### Test WhatsApp with a new number
 
@@ -47,8 +49,8 @@ the message on the phone, not only for the success on the page.
 
 ## Replies
 
-The page lists each reply: the HTTP status, the time and the error code. The `auth` README explains the codes that come
-from `auth`. These come from this tool:
+The page lists each reply: the HTTP status, the time it took and the error code. The `auth` README explains the codes that come
+from `auth`. These come from the lab:
 
 | Error code | HTTP | When |
 |---|---|---|
@@ -56,7 +58,8 @@ from `auth`. These come from this tool:
 | `PHONE_NOT_ALLOWED` | 403 | The number is not in `ALLOWED_PHONES`. |
 | `AUTH_UNREACHABLE` | 502 | `auth` is stopped, takes more than 10 seconds, or refuses the API key. |
 | `BAD_REQUEST` | 400 | The request is not correct JSON. |
-| `FORBIDDEN` | 403 | The request does not come from this tool's page. |
+| `LAB_STOPPED` | None | The page gets no answer from the lab. |
+| `FORBIDDEN` | 403 | The request does not come from the lab's own page on this computer. |
 
 ## Test
 
