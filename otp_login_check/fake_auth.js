@@ -1,19 +1,11 @@
 /**
  * A stand-in for the `auth` app's codes API (auth.api.v1.codes). It answers with the same replies and statuses, and
  * sends nothing to anyone.
- *
- * Numbers that fail on purpose: one ending in 429 is limited, one ending in 503 finds the provider down.
  */
 import http from "node:http";
+import { answerAsAuth } from "./practice.js";
 
 const METHOD = "/api/method/auth.api.v1.codes.";
-const E164 = /^\+[1-9][0-9]{7,14}$/;
-const CHANNELS = ["sms", "whatsapp"];
-
-/** A refusal in the shape auth gives it. */
-function refusal(status, errorCode, message) {
-  return { status, message: { status: "error", success: false, error_code: errorCode, message } };
-}
 
 /** The JSON a request carries, or null if it is none. */
 async function readJson(request) {
@@ -35,33 +27,6 @@ export function createFakeAuth({ code, apiKey, apiSecret }) {
   const waiting = new Set();
   const sent = [];
 
-  /** The answer to one call, as auth would give it. */
-  function answer(action, { phone, channel = "sms", code: typed }) {
-    if (!E164.test(phone ?? "")) {
-      return refusal(400, "PHONE_INVALID", "Send the number as E.164: a plus, the country code and the number.");
-    }
-    if (!CHANNELS.includes(channel)) {
-      return refusal(400, "CHANNEL_INVALID", `Channel must be one of: ${CHANNELS.join(", ")}.`);
-    }
-    if (phone.endsWith("429")) {
-      return refusal(429, "CODE_LIMITED", "Too many codes for this number. Try again later.");
-    }
-    if (phone.endsWith("503")) {
-      return refusal(503, "CODE_PROVIDER_UNAVAILABLE", "Codes can't be sent right now.");
-    }
-    const entry = `${channel}:${phone}`;
-    if (action === "send_code") {
-      waiting.add(entry);
-      sent.push({ phone, channel });
-      const masked = `${phone.slice(0, 2)}******${phone.slice(-5)}`;
-      return { status: 200, message: { status: "success", success: true, masked_phone: masked } };
-    }
-    if (typed !== code || !waiting.delete(entry)) {
-      return refusal(401, "CODE_INVALID", "This code isn't right, or it has expired.");
-    }
-    return { status: 200, message: { status: "success", success: true, verified: true } };
-  }
-
   const server = http.createServer(async (request, response) => {
     /** Send `body` as JSON. */
     const reply = (status, body) =>
@@ -74,7 +39,9 @@ export function createFakeAuth({ code, apiKey, apiSecret }) {
     if (request.headers.authorization !== `token ${apiKey}:${apiSecret}`) {
       return reply(401, { exc_type: "AuthenticationError" });
     }
-    const { status, message } = answer(action, body ?? {});
+    const fields = body ?? {};
+    const { status, body: message } = answerAsAuth(action, fields, { code, waiting });
+    if (action === "send_code" && message.success) sent.push({ phone: fields.phone, channel: fields.channel ?? "sms" });
     return reply(status, { message });
   });
   server.sent = sent;

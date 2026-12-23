@@ -149,7 +149,7 @@ function startAgain() {
 	showStep("ask", "phone");
 }
 
-/** Ask the server which codes it sends. The hosted copies have no such route, and a tunnel gets a refusal. */
+/** Ask the server which codes it sends. A hosted copy gives practice codes, and a tunnel to this computer gets a refusal. */
 async function start() {
 	initShell("otp");
 	let status = {};
@@ -160,7 +160,7 @@ async function start() {
 	}
 	if (status.mode === "real") setStrip(true, "Sends for real.", `Codes go to phones through ${status.auth}.`);
 	else if (status.mode === "practice") setStrip(false, "Practice.", `Nothing is sent. The code is ${status.practice_code}.`);
-	else setStrip(false, "Sends nothing.", "OTP codes work only on your own computer.");
+	else setStrip(false, "Sends nothing.", "OTP codes don't work through this address.");
 	$("otp").hidden = !status.mode;
 	$("unavailable").hidden = Boolean(status.mode);
 }

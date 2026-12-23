@@ -4,8 +4,13 @@ The **OTP codes** page of the test lab signs a person in with a one-time code fr
 calls `auth` from outside, server to server, as the makers site does. Use it to test `auth.api.v1.codes` with no other
 app. This folder has the server side. The page is `public/otp.html`.
 
-It works only on your own computer. The hosted copies of the lab have no OTP routes, and a request that comes through a
-tunnel such as ngrok is refused.
+| Where | Codes |
+|---|---|
+| `npm start` on your computer | Practice |
+| `npm run otp` on your computer | Real |
+| Hosted on Vercel or Cloudflare | Practice only. There is no setting that makes it send real codes. |
+
+A request that reaches your computer through a tunnel such as ngrok is refused.
 
 ## Practice codes
 
@@ -16,7 +21,7 @@ cd /Users/abhishek/Frappe/mock_server
 npm start
 ```
 
-Open `http://localhost:4321/otp.html`. The page shows the code to type. Any number works, for example `+919876543210`. Two endings fail on purpose:
+Open `http://localhost:4321/otp.html`, or the hosted page. The page shows the code to type. Any number works, for example `+919876543210`. Two endings fail on purpose:
 
 | Number ends in | You get |
 |---|---|
