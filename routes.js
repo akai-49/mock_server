@@ -5,6 +5,7 @@ import {
 	sendToMetaCapi,
 	VALID_DATASET_ID_RE,
 } from "./capi.js";
+import { answerPractice } from "./otp_login_check/practice.js";
 import { AUDIENCE_SCENARIOS } from "./public/audience-scenarios.js";
 import { buildScenarioEvents } from "./scenarios.js";
 import { getStore, MAX_REQUESTS_PER_BUCKET, validateBucketId } from "./store.js";
@@ -198,6 +199,12 @@ export async function dispatchApiRoute({
 			return { status: 405, data: { ok: false, error: "Method not allowed" } };
 		}
 		return { status: 200, data: { ok: true, service: "meta-capi-test-site" } };
+	}
+
+	// hosted copies only: the local server answers these itself, before it comes here
+	if (pathname.startsWith("/api/otp/")) {
+		const { status, body } = await answerPractice({ method, pathname, readBody });
+		return { status, data: body };
 	}
 
 	if (pathname.startsWith("/api/webhook/")) {

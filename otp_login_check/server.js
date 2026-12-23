@@ -8,23 +8,17 @@
 import { randomBytes } from "node:crypto";
 import http from "node:http";
 import { createFakeAuth } from "./fake_auth.js";
+import { cleanPhone, isE164, PRACTICE_CODE, readFields, refusal } from "./practice.js";
 
 export const HERE = "127.0.0.1";
 const DEFAULT_PORT = 8012;
 const AUTH_TIMEOUT_MS = 10_000;
 const MAX_BODY_BYTES = 4096;
-const PRACTICE_CODE = "246810";
-const E164 = /^\+[1-9][0-9]{7,14}$/;
 const METHODS = { "/api/otp/send": "send_code", "/api/otp/verify": "verify_code" };
 
 /** Whether a host name can only mean this computer. */
 function isLocal(hostname) {
   return hostname === "localhost" || hostname === HERE || hostname.endsWith(".localhost");
-}
-
-/** A number without the spaces, dashes and brackets people type. */
-function cleanPhone(raw) {
-  return raw.replace(/[\s()-]/g, "");
 }
 
 /** Read the settings. Throws an Error that names the one that is missing or refused. */
@@ -43,7 +37,7 @@ export function readConfig(env) {
   const port = Number(env.PORT || DEFAULT_PORT);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("PORT must be a port number.");
   const phones = (env.ALLOWED_PHONES ?? "").split(",").map(cleanPhone).filter(Boolean);
-  if (!phones.every((phone) => E164.test(phone))) {
+  if (!phones.every(isE164)) {
     throw new Error("ALLOWED_PHONES must be numbers with a plus and a country code, separated by commas.");
   }
   return {
@@ -55,11 +49,6 @@ export function readConfig(env) {
     allowedPhones: new Set(phones),
     timeoutMs: AUTH_TIMEOUT_MS,
   };
-}
-
-/** A refusal of our own, in the shape auth gives its refusals. */
-function refusal(status, errorCode, message) {
-  return { status, body: { status: "error", success: false, error_code: errorCode, message } };
 }
 
 /** Post to one of auth's code methods. Resolves to its status and text; rejects if it can't, or `signal` aborts. */
@@ -153,17 +142,10 @@ async function readObject(request) {
 
 /** Check one post and pass it to auth. */
 async function passToAuth(config, method, request) {
-  const body = await readObject(request);
-  const names = method === "send_code" ? ["phone", "channel"] : ["phone", "code", "channel"];
-  if (!body || !names.every((name) => typeof body[name] === "string")) {
-    return refusal(400, "BAD_REQUEST", `Send JSON text for: ${names.join(", ")}.`);
-  }
-  const fields = Object.fromEntries(names.map((name) => [name, body[name]]));
-  fields.phone = cleanPhone(fields.phone);
-  // refused here, not by auth: auth reads some characters as spacing that we don't, which could get round the list
-  if (!E164.test(fields.phone)) {
-    return refusal(400, "PHONE_INVALID", "Type the number with a plus and the country code, such as +91.");
-  }
+  // the number is checked here, not by auth: auth reads some characters as spacing that we don't, which could get
+  // round the list
+  const { fields, refused } = readFields(method, await readObject(request));
+  if (refused) return refused;
   if (config.allowedPhones && !config.allowedPhones.has(fields.phone)) {
     return refusal(403, "PHONE_NOT_ALLOWED", "Add this number to ALLOWED_PHONES in .env, then restart.");
   }

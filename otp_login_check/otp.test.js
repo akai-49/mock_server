@@ -4,6 +4,8 @@ import http from "node:http";
 import { createFakeAuth } from "./fake_auth.js";
 import { createLabServer, otpSettings } from "../server.js";
 import { readConfig } from "./server.js";
+import worker from "../worker.js";
+import vercel from "../api/[...path].js";
 
 const PHONE = "+919876543210";
 const CODE = "246810";
@@ -327,3 +329,52 @@ test("the key, the secret and the code stay on the server", async () => {
     assert.ok(!seen.includes(hidden), hidden);
   }
 });
+
+/** Call a hosted copy as its platform does. Each returns the status and the JSON. */
+const hosted = {
+  vercel: async (path, body, method = "POST") => {
+    const res = { headers: {}, setHeader(name, value) { this.headers[name] = value; }, end(text) { this.text = text; } };
+    const headers = { "x-forwarded-host": "lab.vercel.app", "x-forwarded-for": "203.0.113.7", "content-type": "application/json" };
+    await vercel({ method, url: path, headers, body }, res);
+    return { status: res.statusCode, json: JSON.parse(res.text) };
+  },
+  cloudflare: async (path, body, method = "POST") => {
+    const init = method === "GET" ? { method } : { method, body: JSON.stringify(body) };
+    const response = await worker.fetch(new Request(`https://lab.workers.dev${path}`, init), {});
+    return { status: response.status, json: await response.json() };
+  },
+};
+
+for (const [name, ask] of Object.entries(hosted)) {
+  test(`${name}: practice codes only, whatever the settings say`, async () => {
+    Object.assign(process.env, { AUTH_URL: ENV.AUTH_URL, AUTH_API_KEY: KEY, AUTH_API_SECRET: SECRET });
+    try {
+      const status = await ask("/api/otp/status", undefined, "GET");
+      assert.deepEqual([status.status, status.json], [200, { mode: "practice", practice_code: CODE }]);
+      const sent = await ask("/api/otp/send", { phone: "+91 (98765)-43210", channel: "whatsapp" });
+      assert.deepEqual([sent.status, sent.json.success], [200, true]);
+      assert.ok(!JSON.stringify(sent.json).includes("9876543210"));
+      // no memory: the next call can reach another copy of the function
+      const right = await ask("/api/otp/verify", { phone: PHONE, channel: "whatsapp", code: CODE });
+      assert.deepEqual([right.status, right.json.verified], [200, true]);
+      for (const [path, body, code, error] of [
+        ["verify", { phone: PHONE, channel: "sms", code: "000000" }, 401, "CODE_INVALID"],
+        ["verify", { phone: PHONE, channel: "sms" }, 400, "BAD_REQUEST"],
+        ["send", { phone: "98765 43210", channel: "sms" }, 400, "PHONE_INVALID"],
+        ["send", { phone: "+919876540429", channel: "sms" }, 429, "CODE_LIMITED"],
+        ["send", { phone: "+919876540503", channel: "sms" }, 503, "CODE_PROVIDER_UNAVAILABLE"],
+        ["send", { phone: PHONE, channel: "email" }, 400, "CHANNEL_INVALID"],
+        ["send", { phone: 919876543210, channel: "sms" }, 400, "BAD_REQUEST"],
+        ["send", {}, 400, "BAD_REQUEST"],
+      ]) {
+        const refused = await ask(`/api/otp/${path}`, body);
+        assert.deepEqual([refused.status, refused.json.error_code], [code, error], JSON.stringify(body));
+        assert.ok(refused.json.message);
+      }
+      assert.equal((await ask("/api/otp/send", undefined, "GET")).status, 404);
+      assert.equal((await ask("/api/otp/nope", {})).status, 404);
+    } finally {
+      for (const key of Object.keys(ENV)) delete process.env[key];
+    }
+  });
+}

@@ -187,7 +187,7 @@ export async function handleRequest(req, res) {
 }
 
 /**
- * Create the local lab: every tool, and the OTP codes routes, which the hosted copies don't have.
+ * Create the local lab: every tool, and the OTP codes routes. A hosted copy answers those with practice codes only.
  *
  * @param {object} otpConfig Settings from `otpSettings`.
  * @returns {http.Server} Server that is not listening yet.
