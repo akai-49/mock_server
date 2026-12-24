@@ -18,7 +18,7 @@ from pathlib import Path
 
 from guard import ALLOWED_SITE, assert_allowed_site
 
-DEFAULT_BENCH_PATH = "/Users/abhishek/Frappe/lemnia_client/frappe-bench"
+DEFAULT_BENCH_PATH = "/Users/abhishek/Frappe/client/frappe-bench"
 AGENT_EMAIL = "lt_agent@loadtest.invalid"
 TEAM_VISIBLE = "LT Team Visible"
 TEAM_HIDDEN = "LT Team Hidden"

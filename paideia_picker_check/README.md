@@ -34,7 +34,7 @@
 ```bash
 cd /Users/abhishek/Frappe/mock_server/paideia_picker_check
 
-export BENCH_DIR=/Users/abhishek/Frappe/lemnia_client/frappe-bench
+export BENCH_DIR=/Users/abhishek/Frappe/client/frappe-bench
 export SITE=lemnia.localhost
 export BASE_URL=http://lemnia.localhost:8001
 export FRAPPE_USER=Administrator

@@ -23,7 +23,7 @@ from types import SimpleNamespace
 
 from guard import ALLOWED_SITE, assert_allowed_site
 
-DEFAULT_BENCH_PATH = "/Users/abhishek/Frappe/lemnia_client/frappe-bench"
+DEFAULT_BENCH_PATH = "/Users/abhishek/Frappe/client/frappe-bench"
 DEFAULT_OUT = "/Users/abhishek/Frappe/docs/comments-load-test.md"
 AGENT_EMAIL = "lt_agent@loadtest.invalid"
 SEARCH_NEEDLE = "loadtest_needle"
