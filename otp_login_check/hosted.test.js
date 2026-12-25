@@ -1,6 +1,7 @@
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { createFakeAuth } from "./fake_auth.js";
+import { waitText } from "./limits.js";
 import worker from "../worker.js";
 import vercel from "../api/[...path].js";
 
@@ -68,7 +69,13 @@ async function ask(action, body, method = "POST", visitor = "203.0.113.7") {
   return { status: res.statusCode, json: JSON.parse(res.text), text: res.text };
 }
 
-const LIMITS = { OTP_PHONE_PER_HOUR: "2", OTP_VISITOR_PER_HOUR: "3", OTP_TOTAL_PER_DAY: "4" };
+const LIMITS = {
+  OTP_PHONE_PER_HOUR: "2",
+  OTP_VISITOR_PER_HOUR: "3",
+  OTP_TOTAL_PER_DAY: "4",
+  OTP_PHONE_CHECKS_PER_HOUR: "2",
+  OTP_VISITOR_CHECKS_PER_HOUR: "3",
+};
 const real = (fields = {}) => ({ phone: PHONE, channel: "whatsapp", password: PASSWORD, ...fields });
 
 test("with the password, a real code is sent and works once", async () => {
@@ -193,7 +200,11 @@ const errorOf = async (...args) => (await ask(...args)).json.error_code;
 
 test("open to all: any number gets a real code, with no password", async () => {
   openToAll();
-  assert.deepEqual((await ask("status", undefined, "GET")).json, { mode: "real", auth: "auth.example.com" });
+  assert.deepEqual((await ask("status", undefined, "GET")).json, {
+    mode: "real",
+    auth: "auth.example.com",
+    limits: { phone: 3, visitor: 10, total: 100 },
+  });
   assert.equal((await ask("send", anyone())).status, 200);
   assert.equal((await ask("verify", anyone("10", { code: PRACTICE }))).json.error_code, "CODE_INVALID");
   assert.equal((await ask("verify", anyone("10", { code: CODE }))).json.verified, true);
@@ -218,6 +229,33 @@ test("open to all: two sends at once can't both take the last place", async () =
   assert.deepEqual(both.sort(), ["CODE_LIMITED", undefined]);
 });
 
+test("open to all: checks are limited too, apart from sends", async () => {
+  openToAll({ ...LIMITS, OTP_PHONE_PER_HOUR: "9", OTP_VISITOR_PER_HOUR: "9" });
+  const guess = (last, visitor) => errorOf("verify", anyone(last, { code: "000000" }), "POST", visitor);
+  assert.deepEqual([await guess("11"), await guess("11"), await guess("11")], ["CODE_INVALID", "CODE_INVALID", "CODE_LIMITED"]);
+  assert.equal(await guess("12"), "CODE_LIMITED"); // the visitor's fourth
+  assert.equal(await guess("12", "203.0.113.8"), "CODE_INVALID");
+  assert.equal(calls.length, 3);
+  assert.equal(await errorOf("send", anyone("11")), undefined);
+});
+
+test("open to all: a limit says when to try again", async () => {
+  openToAll({ ...LIMITS, OTP_PHONE_PER_HOUR: "1" });
+  await ask("send", anyone());
+  const { json } = await ask("send", anyone());
+  assert.match(json.message, /^Too many codes for now\. Try again in (1 minute|[1-9]\d? minutes)\.$/);
+  assert.equal(waitText(1), "1 minute");
+  assert.equal(waitText(61), "2 minutes");
+  assert.equal(waitText(3600), "60 minutes");
+  assert.equal(waitText(3601), "2 hours");
+  assert.equal(waitText(86400), "24 hours");
+});
+
+test("the reply says which channel took the code", async () => {
+  assert.equal((await ask("send", real({ password: "" }))).json.channel, "whatsapp");
+  assert.equal((await ask("send", real({ channel: "sms" }))).json.channel, "sms");
+});
+
 test("open to all: if the counts can't be kept, nothing is sent", async () => {
   openToAll();
   const answer = globalThis.fetch;
@@ -239,6 +277,7 @@ test("open to all: a missing or bad setting keeps the page on practice codes", a
     ["OTP_PHONE_PER_HOUR", "0"],
     ["OTP_TOTAL_PER_DAY", "many"],
     ["OTP_VISITOR_PER_HOUR", "-1"],
+    ["OTP_PHONE_CHECKS_PER_HOUR", "1.5"],
   ]) {
     Object.assign(process.env, SETTINGS);
     for (const limit of Object.keys(LIMITS)) delete process.env[limit];

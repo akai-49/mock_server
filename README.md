@@ -4,7 +4,11 @@ One website to test the Meta Pixel, Meta audiences, webhooks and sign-in codes. 
 
 ## Pages
 
-The sidebar on the left opens every tool. Each page has its own address, so you can bookmark it.
+The sidebar on the left opens every tool. Each page has its own address, so you can bookmark it. Your work is in the
+middle, and what came back is on the dark side at the right.
+
+The **Light** and **Dark** buttons are under the menu. Until you press one, the lab follows your computer's setting. The
+browser keeps your choice.
 
 | Group | Page | Address | Use it to |
 |---|---|---|---|
@@ -19,7 +23,11 @@ The sidebar on the left opens every tool. Each page has its own address, so you 
 | Webhooks | Mentions | `/#mentions` | See who tagged you, from the captured requests |
 | Sign-in | OTP codes | `/otp.html` | Sign in with a one-time code from the `auth` app. Practice codes need nothing. Real codes work on your own computer, and on Vercel with a password or for everyone within limits. See [otp_login_check](otp_login_check/README.md) |
 
-The strip at the top of each page says if the page sends something out. Amber: it does. Blue-grey: it does not.
+On the Meta and Webhooks pages, the strip at the top says if the page sends something out. Amber: it does. Pale: it does
+not. OTP codes has no strip: it shows a note while its codes are practice codes.
+
+The typeface is Schibsted Grotesk, in `public/fonts` with its licence (SIL Open Font License). Nothing loads from
+another host, except a Meta Pixel that you add.
 
 OTP codes is a separate document, so that a pasted Meta Pixel never runs where a phone number and a code are typed.
 

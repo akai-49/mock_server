@@ -1,11 +1,16 @@
 /**
- * The frame around every page: the left sidebar, the phone menu and the strip that says whether the page sends
- * something out. Both documents use it: index.html (all the tools) and otp.html (OTP codes only).
+ * The frame around every page: the left sidebar with the theme switch, the phone menu, and the strip in index.html that
+ * says whether the page sends something out. Both documents use it: index.html (all the tools) and otp.html (OTP codes).
  */
 
 /** Below this width the sidebar is a menu. Keep it the same as in styles.css. */
 const MENU_QUERY = "(max-width: 800px)";
 const LAB_NAME = "MSuite Test Lab";
+const THEME_KEY = "lab-theme"; // read by theme.js before the page is drawn
+const THEMES = {
+	light: ["Light", '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6 19 19M5 19l1.4-1.4M17.6 6.4 19 5"/>'],
+	dark: ["Dark", '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/>'],
+};
 
 const PIXEL_OUT = "Events go to Meta through the pixel you set up.";
 
@@ -91,6 +96,39 @@ function sidebarLinks(inLab) {
 	return `${html}</ul>`;
 }
 
+/** Add the Light and Dark buttons under the links. Until one is pressed, the computer's setting counts. */
+function addThemeSwitch() {
+	const root = document.documentElement;
+	const system = window.matchMedia("(prefers-color-scheme: dark)");
+	const box = document.createElement("div");
+	box.className = "theme";
+	box.setAttribute("role", "group");
+	box.setAttribute("aria-label", "Theme");
+	box.innerHTML = Object.entries(THEMES)
+		.map(([theme, [label, icon]]) => `<button type="button" data-choice="${theme}"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>${label}</button>`)
+		.join("");
+
+	/** Mark the theme that shows now. */
+	const mark = () => {
+		const shown = root.dataset.theme || (system.matches ? "dark" : "light");
+		for (const button of box.children) button.setAttribute("aria-pressed", String(button.dataset.choice === shown));
+	};
+	box.addEventListener("click", (event) => {
+		const theme = event.target.closest("button")?.dataset.choice;
+		if (!theme) return;
+		root.dataset.theme = theme;
+		try {
+			localStorage.setItem(THEME_KEY, theme);
+		} catch {
+			// storage is blocked: the choice lasts until the page closes
+		}
+		mark();
+	});
+	system.addEventListener("change", mark);
+	mark();
+	document.getElementById("sidebar").append(box);
+}
+
 /** Make the sidebar work as a menu on a phone: open, close, Escape, backdrop, and keyboard focus. */
 function wireMenu() {
 	const button = document.getElementById("menu-button");
@@ -145,6 +183,7 @@ export function initShell(pageId) {
 		event.preventDefault(); // the address must stay the page's own
 		document.getElementById("main-content").focus();
 	});
+	addThemeSwitch();
 	wireMenu();
 	markPage(PAGES.find((page) => page.id === pageId));
 }

@@ -45,7 +45,7 @@ export function answerAsAuth(action, { phone, channel = "sms", code: typed }, { 
   if (action === "send_code") {
     waiting?.add(entry);
     const masked = `${phone.slice(0, 2)}******${phone.slice(-5)}`;
-    return { status: 200, body: { status: "success", success: true, masked_phone: masked } };
+    return { status: 200, body: { status: "success", success: true, masked_phone: masked, channel } };
   }
   if (typed !== code || (waiting && !waiting.delete(entry))) {
     return refusal(401, "CODE_INVALID", "This code isn't right, or it has expired.");

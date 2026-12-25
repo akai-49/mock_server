@@ -7,6 +7,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'self'" />
 <meta name="robots" content="noindex" />
 <title>OTP codes | MSuite Test Lab</title>
+<script src="/theme.js"></script>
 <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
@@ -15,43 +16,50 @@
 <div id="backdrop" class="backdrop"></div>
 <div id="content" class="content">
 <div class="topbar"><button id="menu-button" type="button" class="menu-button" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><span id="page-name"></span></div>
-<p id="strip" class="strip"></p>
 <main id="main-content" tabindex="-1">
-<header class="page-head"><div><h1 tabindex="-1">OTP codes</h1><p class="lead">Sign in with a one-time code from the auth app.</p></div></header>
-
-<div id="unavailable" class="prose" hidden>
-<h2>OTP codes don't work through this address</h2>
-<p>Open the lab on the computer that runs it. If it isn't running, then in the <code>mock_server</code> folder, run <code>npm start</code> for practice codes, or <code>npm run otp</code> for real ones, and open the address that it prints.</p>
+<div id="unavailable" class="work" hidden>
+<header class="page-head"><h1 tabindex="-1">OTP codes don't work here</h1></header>
+<p class="prose">Open the lab on the computer that runs it. If it isn't running, then in the <code>mock_server</code> folder, run <code>npm start</code> for practice codes, or <code>npm run otp</code> for real ones, and open the address that it prints.</p>
 </div>
 
-<div id="otp" class="otp" hidden>
-<div>
-<form id="ask">
-<div class="field"><label for="phone">Mobile number</label><input id="phone" type="tel" autocomplete="tel" placeholder="+91 98765 43210" required aria-describedby="phone-error phone-hint" /><p id="phone-error" class="hint bad" role="alert"></p><p id="phone-hint" class="hint">Start with the country code.</p></div>
-<fieldset><legend>Send the code by</legend><div class="pick"><label><input type="radio" name="channel" value="whatsapp" checked /> WhatsApp</label><label><input type="radio" name="channel" value="sms" /> SMS</label></div></fieldset>
+<div id="otp" class="otp two" hidden>
+<div class="work">
+<header class="page-head"><h1 tabindex="-1">OTP codes</h1><p class="lead">Sign in with a one-time code, the way a real site does.</p></header>
+<p id="mode-note" class="mode-note" role="status" hidden></p>
+<ol id="steps" class="otp-steps" aria-label="Steps"><li>Number</li><li>Code</li><li>Signed in</li></ol>
+
+<form id="ask" novalidate>
+<div class="phone-fields">
+<div class="field"><label for="country">Country</label><select id="country" autocomplete="tel-country-code"><option value="+91">+91 India</option><option value="+971">+971 UAE</option><option value="+966">+966 Saudi Arabia</option><option value="+65">+65 Singapore</option><option value="+44">+44 UK</option><option value="+1">+1 US, Canada</option><option value="+61">+61 Australia</option><option value="+49">+49 Germany</option></select></div>
+<div class="field"><label for="phone">Mobile number</label><input id="phone" type="tel" autocomplete="tel-national" placeholder="98765 43210" aria-describedby="phone-error phone-hint" /></div>
+<div class="wide"><p id="phone-error" class="hint bad" role="alert"></p><p id="phone-hint" class="hint">Country not in the list? Type the whole number with a plus.</p></div>
+</div>
+<fieldset><legend>Ask for it by</legend><div class="pick"><label><input type="radio" name="channel" value="whatsapp" checked /> WhatsApp</label><label><input type="radio" name="channel" value="sms" /> SMS</label></div></fieldset>
 <div id="real" class="field" hidden><label for="password">Password for real codes</label><input id="password" type="password" autocomplete="off" aria-describedby="password-error password-hint" /><p id="password-error" class="hint bad" role="alert"></p><p id="password-hint" class="hint">Leave it empty for practice codes. With it, the code goes to the phone.</p></div>
 <button id="send" class="primary">Send code</button>
 </form>
 
-<form id="check" hidden>
-<div><h2 id="check-title" tabindex="-1">Enter the code</h2><p id="sent-to" class="hint"></p></div>
-<div class="field"><label for="code">Code</label><input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required aria-describedby="code-error" /><p id="code-error" class="hint bad" role="alert"></p></div>
-<button id="verify" class="primary">Verify</button>
-<div class="links"><button id="again" type="button" class="link">Send again</button><button id="other" type="button" class="link">Send by SMS instead</button><button id="change" type="button" class="link">Change number</button></div>
+<form id="check" novalidate hidden>
+<div><h2 id="check-title" tabindex="-1">Enter the 6-digit code</h2><p id="sent-to" class="hint"></p><p id="sent-note" class="hint"></p></div>
+<div class="field"><label for="code">Code</label><div class="code-boxes"><input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" aria-describedby="code-error" /></div><p id="code-error" class="hint bad" role="alert"></p></div>
+<button id="verify" class="primary">Verify code</button>
+<div class="links"><span id="wait"></span><button id="again" type="button" class="link">Send again</button><button id="other" type="button" class="link"></button><button id="change" type="button" class="link">Change number</button></div>
 </form>
 
 <div id="done" class="otp-done" hidden>
-<div><div class="signed-in"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m8 12.5 2.7 2.7L16 9.5"/></svg><h2 id="done-title" tabindex="-1">Signed in</h2></div><p class="hint">auth accepted the code.</p></div>
+<div class="signed-in"><div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 10 17.5 19.5 7"/></svg><h2 id="done-title" tabindex="-1">Signed in</h2></div><p>auth accepted the code. It can't be used again.</p></div>
 <dl class="facts"><div><dt>Number</dt><dd id="done-number"></dd></div><div><dt>Sent by</dt><dd id="done-channel"></dd></div><div><dt>Send to sign-in</dt><dd id="done-time"></dd></div></dl>
-<button id="restart" type="button">Start again</button>
+<button id="restart" type="button">Try another number</button>
 </div>
 <p id="news" class="feedback" role="status"></p>
 </div>
 
-<section class="otp-replies"><h2>Replies from auth</h2>
-<p id="no-replies" class="empty">Send a code to see how auth answers: the status, the time it took and any error.</p>
-<table id="replies" class="stack" hidden><thead><tr><th scope="col">Time</th><th scope="col">Call</th><th scope="col">Status</th><th scope="col">Took</th><th scope="col">Result</th></tr></thead><tbody id="reply-rows"></tbody></table>
-</section>
+<section class="back" aria-labelledby="back-title"><div class="follow">
+<div class="block-head"><h2 id="back-title">What came back</h2><button id="clear" type="button" hidden>Clear</button></div>
+<p id="no-replies" class="empty">Send a code. Each reply from auth shows here with its status, its time and what to do next.</p>
+<ol id="replies" aria-label="Replies, newest first"></ol>
+<p id="limits" class="otp-limits" hidden></p>
+</div></section>
 </div>
 </main>
 </div>
