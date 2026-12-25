@@ -51,7 +51,7 @@ test("every ID that a script reads is on its page", () => {
 	for (const name of ["app.js", "webhook-lab.js", "audience-lab.js", "shell.js"]) {
 		for (const id of reads(name)) assert.ok(lab.includes(`id="${id}"`) || elsewhere.has(id), `${name}: ${id}`);
 	}
-	const labOnly = new Set(["event-column", "workspace", "script-feedback"]);
+	const labOnly = new Set(["event-column", "workspace", "script-feedback", "strip"]);
 	for (const name of ["otp.js", "shell.js"]) {
 		for (const id of reads(name)) assert.ok(otp.includes(`id="${id}"`) || labOnly.has(id), `${name}: ${id}`);
 	}
@@ -70,6 +70,44 @@ test("form fields have a label", () => {
 			const id = tag.match(/\sid="([^"]+)"/)?.[1];
 			const wrapped = /type="(?:radio|checkbox)"/.test(tag);
 			assert.ok(wrapped || (id && html.includes(`for="${id}"`)), `${name}: ${tag}`);
+		}
+	}
+});
+
+test("both documents set the theme before they are drawn, and load nothing from other hosts", () => {
+	for (const [name, html] of Object.entries({ lab, otp })) {
+		assert.ok(html.indexOf('src="/theme.js"') < html.indexOf('href="/styles.css"'), name);
+	}
+	const fonts = [...read("styles.css").matchAll(/url\("([^"]+)"\)/g)].map((m) => m[1]);
+	assert.equal(fonts.length, 3);
+	for (const font of fonts) assert.ok(fs.existsSync(new URL(`../public${font}`, import.meta.url)), font);
+});
+
+test("text is easy to read on its background in both themes", () => {
+	const css = read("styles.css");
+	/** The colors of one rule, as `{name: [light, dark]}`. */
+	const colors = (selector) => {
+		const start = css.indexOf(`\n${selector} {`);
+		const rule = css.slice(start, css.indexOf("\n}", start));
+		return Object.fromEntries([...rule.matchAll(/--([\w-]+): (?:light-dark\((#\w{6}), (#\w{6})\)|(#\w{6}))/g)].map((m) => [m[1], [m[2] ?? m[4], m[3] ?? m[4]]]));
+	};
+	const luminance = (hex) => {
+		const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+		return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+	};
+	const ratio = (one, two) => {
+		const [light, dark] = [luminance(one), luminance(two)].sort((x, y) => y - x);
+		return (light + 0.05) / (dark + 0.05);
+	};
+	const root = colors(":root");
+	const back = { ...root, ...colors(".back"), page: root.out };
+	const text = [["ink", "page"], ["ink", "cell"], ["ink", "calm"], ["ink", "code"], ["soft", "page"], ["act", "page"], ["on-act", "act"], ["good", "page"], ["bad", "page"], ["bad", "cell"], ["good", "cell"]];
+	const frame = [["side-ink", "side"], ["side-soft", "side"], ["on-side-on", "side-on"], ["side-ink", "side-cell"], ["on-amber", "amber"], ["on-ok", "ok"]];
+	for (const [name, palette, pairs] of [["work", root, [...text, ...frame, ["soft", "cell"]]], ["back", back, text]]) {
+		for (const [one, two] of pairs) {
+			for (const theme of [0, 1]) {
+				assert.ok(ratio(palette[one][theme], palette[two][theme]) >= 4.5, `${name}, ${theme ? "dark" : "light"}: ${one} on ${two}`);
+			}
 		}
 	}
 });

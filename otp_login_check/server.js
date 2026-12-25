@@ -12,7 +12,7 @@ import { cleanPhone, isE164, PRACTICE_CODE, readFields, refusal } from "./practi
 
 export const HERE = "127.0.0.1";
 const DEFAULT_PORT = 8012;
-export const AUTH_TIMEOUT_MS = 10_000;
+export const AUTH_TIMEOUT_MS = 13_000; // a send passes auth, Descope, auth again and WhatsApp; Vercel stops us at 15 s
 const MAX_BODY_BYTES = 4096;
 export const METHODS = { "/api/otp/send": "send_code", "/api/otp/verify": "verify_code" };
 

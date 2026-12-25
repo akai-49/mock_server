@@ -7,6 +7,9 @@ const SCRIPT_STORAGE_KEY = "meta_pixel_custom_script";
 const FEEDBACK_MS = 6000;
 let feedbackTimer;
 
+/** The groups on the Events page: a category of STANDARD_EVENTS and its title. */
+export const EVENT_GROUPS = [["ecommerce", "Shop"], ["leads", "Leads and growth"], ["discovery", "Discovery"]];
+
 export const STANDARD_EVENTS = [
 	{
 		name: "PageView",
@@ -268,6 +271,18 @@ function readFormUserData() {
 	return cleaned;
 }
 
+/** How often each event went out since the list was cleared. */
+const sentCounts = new Map();
+
+/** Show on an event's tile how often it was sent. An event with no tile, such as a custom one, is only counted. */
+function markTile(name) {
+	const tile = [...els.eventsGrid.querySelectorAll("button")].find((button) => button.dataset.event === name);
+	if (!tile) return;
+	const count = sentCounts.get(name) || 0;
+	tile.classList.toggle("is-sent", count > 0);
+	tile.querySelector(".tile-count").textContent = count ? `${count} sent` : "";
+}
+
 function appendLogEntry({ eventName, eventId, status, details, error }) {
 	els.eventLog.querySelector(".empty")?.remove();
 
@@ -277,6 +292,10 @@ function appendLogEntry({ eventName, eventId, status, details, error }) {
 	}
 
 	const isOk = !error;
+	if (isOk) {
+		sentCounts.set(eventName, (sentCounts.get(eventName) || 0) + 1);
+		markTile(eventName);
+	}
 	const entry = document.createElement("div");
 	entry.className = `log-item ${isOk ? "is-ok" : "is-err"}`;
 
@@ -359,41 +378,28 @@ function dispatchEvent({ eventName, eventKind = "standard", customData = {}, eve
 	}
 }
 
-function renderStandardEvents(filterCategory = "all") {
-	els.eventsGrid.innerHTML = "";
-	const list = filterCategory === "all"
-		? STANDARD_EVENTS
-		: STANDARD_EVENTS.filter((e) => e.category === filterCategory);
+/** Draw a tile for each standard event, in groups. Pressing it sends the event with its sample data. */
+function renderStandardEvents() {
+	els.eventsGrid.innerHTML = EVENT_GROUPS.map(([category, label]) => {
+		const events = STANDARD_EVENTS.filter((event) => event.category === category);
+		const tiles = events.map((event) => `<li><button type="button" data-event="${escapeHtml(event.name)}" title="${escapeHtml(event.summary)}">${escapeHtml(event.name)}<span class="tile-count"></span></button></li>`);
+		return `<div class="tile-group"><h2 id="tiles-${category}">${label}</h2><ul class="tiles" aria-labelledby="tiles-${category}">${tiles.join("")}</ul></div>`;
+	}).join("");
 
-	for (const evt of list) {
-		const row = document.createElement("li");
-		row.innerHTML = `<span><strong>${escapeHtml(evt.name)}</strong><small>${escapeHtml(evt.summary)}</small></span><button type="button" class="link" aria-label="Send ${escapeHtml(evt.name)}">Send</button>`;
-
-		const trigger = () => {
-			els.editorEventName.value = evt.name;
-			els.editorEventKind.value = "standard";
-			els.editorCustomData.value = JSON.stringify(evt.defaultCustomData, null, 2);
-			dispatchEvent({
-				eventName: evt.name,
-				eventKind: "standard",
-				customData: evt.defaultCustomData,
-				eventIdOverride: els.editorEventId.value,
-			});
-		};
-
-		row.querySelector("button").addEventListener("click", trigger);
-		els.eventsGrid.appendChild(row);
-	}
-}
-
-function bindCategoryFilters() {
-	const chips = document.querySelectorAll(".category-filters .chip");
-	for (const chip of chips) {
-		chip.addEventListener("click", () => {
-			for (const c of chips) c.setAttribute("aria-pressed", String(c === chip));
-			renderStandardEvents(chip.dataset.filter);
+	els.eventsGrid.addEventListener("click", (event) => {
+		const name = event.target.closest("button")?.dataset.event;
+		const standard = STANDARD_EVENTS.find((entry) => entry.name === name);
+		if (!standard) return;
+		els.editorEventName.value = standard.name;
+		els.editorEventKind.value = "standard";
+		els.editorCustomData.value = JSON.stringify(standard.defaultCustomData, null, 2);
+		dispatchEvent({
+			eventName: standard.name,
+			eventKind: "standard",
+			customData: standard.defaultCustomData,
+			eventIdOverride: els.editorEventId.value,
 		});
-	}
+	});
 }
 
 function bindPresetLinks() {
@@ -620,6 +626,9 @@ function wireEvents() {
 	document.getElementById("btn-clear-log").addEventListener("click", () => {
 		renderEmptyLog();
 		eventCounter = 0;
+		const names = [...sentCounts.keys()];
+		sentCounts.clear();
+		names.forEach(markTile);
 		if (els.logCountBadge) els.logCountBadge.textContent = "0";
 	});
 
@@ -746,7 +755,6 @@ function initOnStartup() {
 	renderStandardEvents();
 	renderEmptyLog();
 	updatePixelStatus();
-	bindCategoryFilters();
 	bindPresetLinks();
 	wireEvents();
 	refreshCookiePills();

@@ -7,7 +7,7 @@
  * file, so it can't send real codes.
  */
 import { createHash, timingSafeEqual } from "node:crypto";
-import { countSend, readLimits } from "./limits.js";
+import { countCall, readLimits, sendLimits } from "./limits.js";
 import { answerPractice, readFields, refusal } from "./practice.js";
 import { askAuth, AUTH_TIMEOUT_MS, METHODS, readPhones } from "./server.js";
 
@@ -24,7 +24,7 @@ export async function answerHosted({ method, pathname, readBody, clientIp }, env
   const practice = await answerPractice({ method, pathname, readBody: async () => body });
   const { config, problem } = readHostedConfig(env);
   if (method === "GET" && pathname === "/api/otp/status") {
-    if (config?.limits) return { status: 200, body: { mode: "real", auth: config.authUrl.host } };
+    if (config?.limits) return { status: 200, body: { mode: "real", auth: config.authUrl.host, limits: sendLimits(config.limits) } };
     const real = config ? { real_codes: config.authUrl.host } : problem ? { real_codes_off: problem } : {};
     return { status: 200, body: { ...practice.body, ...real } };
   }
@@ -40,8 +40,8 @@ export async function answerHosted({ method, pathname, readBody, clientIp }, env
 async function askForReal(config, action, body, visitor) {
   const { fields, refused } = readFields(action, body);
   if (refused) return refused;
-  if (config.limits && action === "send_code") {
-    const limited = await countSend(config.limits, { visitor, phone: fields.phone });
+  if (config.limits) {
+    const limited = await countCall(config.limits, action, { visitor, phone: fields.phone });
     if (limited) return limited;
   }
   if (config.allowedPhones && !config.allowedPhones.has(fields.phone)) {

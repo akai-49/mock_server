@@ -293,6 +293,9 @@ function initReceiverTab(sharedState) {
 		missing: ["Signature missing", "bad"],
 		"not-checked": ["Signature not checked", ""],
 	};
+	/** What a request is called: the event that its JSON names, else its path. */
+	const titleOf = (req) => (typeof req.parsedJson?.event === "string" && req.parsedJson.event.trim()) || req.path;
+
 	/** The words and class for one request's signature. */
 	const signatureOf = (req) => SIGNATURE[req.verdict?.signature] || SIGNATURE["not-checked"];
 
@@ -303,7 +306,7 @@ function initReceiverTab(sharedState) {
 	 */
 	function renderDetail(req) {
 		if (!req) {
-			reqDetailEl.innerHTML = "";
+			reqDetailEl.innerHTML = '<div class="block-head"><h2>What arrived</h2></div><p class="empty">Choose a request to see its body, headers and signature here.</p>';
 			return;
 		}
 
@@ -312,24 +315,27 @@ function initReceiverTab(sharedState) {
 			: (req.rawBody || "(empty body)");
 
 		const [signature, signatureClass] = signatureOf(req);
+		const words = signature.replace(/^Signature /, ""); // the label says it already
 		const key = req.verdict?.idempotencyKey;
 		const copies = sharedState.duplicates.find((d) => d.key === key && d.duplicate)?.count;
 		const skew = req.verdict?.timestampSkewMs;
 		const facts = [
-			`<strong class="${signatureClass}">${esc(signature)}</strong>${signatureClass ? "" : ": no signing secret was set when it arrived"}`,
-			key ? `Idempotency key <code>${esc(key)}</code>${copies ? `, <strong class="bad">arrived ${esc(copies)} times</strong>` : ""}` : "",
-			typeof skew === "number" ? `Sender's clock differs by ${esc(skew)} ms` : "",
-			req.verdict?.testMode ? "Marked as a test request" : "",
-			req.oversized ? `<strong class="bad">Too large (413)</strong>: ${esc(req.bodyBytes)} bytes` : "",
-		];
+			["Signature", `${words[0].toUpperCase()}${words.slice(1)}${signatureClass ? "" : ": no secret was set"}`, signatureClass],
+			key && ["Idempotency key", key],
+			copies && ["Times this key came", `${copies} times`, "bad"],
+			typeof skew === "number" && ["Sender's clock differs by", `${skew} ms`],
+			req.verdict?.testMode && ["Marked as", "Test request"],
+			req.oversized && ["Too large (413)", `${req.bodyBytes} bytes`, "bad"],
+		].filter(Boolean);
 		reqDetailEl.innerHTML = `
-			<ul class="verdict">${facts.filter(Boolean).map((fact) => `<li>${fact}</li>`).join("")}</ul>
+			<div class="detail-head"><h2>${esc(titleOf(req))}</h2><span>${esc(req.method)}${req.time ? ` at ${esc(new Date(req.time).toLocaleTimeString())}` : ""}</span></div>
+			<dl class="facts">${facts.map(([label, value, look = ""]) => `<div><dt>${esc(label)}</dt><dd class="${look}">${esc(value)}</dd></div>`).join("")}</dl>
 			<h3>Body${req.parsedJson !== null ? "" : " (not JSON)"}</h3>
 			<pre class="tall">${esc(prettyBody)}</pre>
-			<h3>Request</h3>
-			<pre>${esc(req.method)} ${esc(req.path)} (${esc(req.bodyBytes)} bytes)\nTime: ${esc(req.time)}\nQuery: ${esc(JSON.stringify(req.query || {}))}</pre>
 			<h3>Headers</h3>
 			<pre class="tall">${esc(JSON.stringify(req.headers || {}, null, 2))}</pre>
+			<h3>Request</h3>
+			<pre>${esc(req.method)} ${esc(req.path)} (${esc(req.bodyBytes)} bytes)\nTime: ${esc(req.time)}\nQuery: ${esc(JSON.stringify(req.query || {}))}</pre>
 		`;
 	}
 
@@ -384,7 +390,7 @@ function initReceiverTab(sharedState) {
 						data-req-id="${esc(r.id)}"
 					>
 						<strong>${esc(r.method)}</strong>
-						<span class="wh-req-path">${esc(r.path)}</span>
+						<span class="wh-req-path">${esc(titleOf(r))}</span>
 						<time>${esc(timeStr)}</time>
 						<small class="${signatureOf(r)[1]}">${esc(signatureOf(r)[0])}${r.verdict?.testMode ? ", test" : ""}${r.oversized ? ", too large" : ""}</small>
 					</button>
@@ -920,7 +926,7 @@ function initMentionsTab(sharedState) {
 	 */
 	function buildEmptyState(captureUrl, hasRawRequests) {
 		if (hasRawRequests) {
-			return createEl("p", "empty", "No mention matches. Clear the filters, include test requests, or check Field names below.");
+			return createEl("p", "empty", "No mention matches. Clear the filters, include test requests, or check Field names.");
 		}
 		const box = createEl("p", "empty", "No mentions yet. Point the Send Webhook step of the Social Mention automation at ");
 		box.append(createEl("code", "", captureUrl), ". It sends platform, interaction_type, username, sender_id, text, permalink, mentioned_at and dedupe_key.");

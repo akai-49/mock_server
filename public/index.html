@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>MSuite Test Lab</title>
 <meta name="description" content="Test the Meta Pixel, Meta audiences, webhooks and sign-in codes." />
+<script src="/theme.js"></script>
 <link rel="stylesheet" href="/styles.css" />
 
 <!-- META PIXEL BASE SCRIPT: paste your Meta Pixel code here, or on the Pixel setup page. -->
@@ -23,27 +24,23 @@
 <p id="script-feedback" class="feedback pinned" role="status" aria-live="polite"></p>
 <div id="workspace" class="workspace">
 <div class="pages">
-<section id="setup-tab" class="tab-panel">
+<section id="setup-tab" class="tab-panel two">
+<div class="work">
 <header class="page-head"><div><h1 tabindex="-1">Pixel setup</h1><p class="lead">Paste your Meta Pixel code once. The events, form and funnel pages then use it.</p></div></header>
 <div class="block">
 <div class="field"><label for="cfg-pixel-script">Meta Pixel code</label><textarea id="cfg-pixel-script" rows="9" spellcheck="false" class="code" aria-describedby="cfg-pixel-script-hint"></textarea><p class="hint" id="cfg-pixel-script-hint">Saved in this browser. You can also put it in the head of <code>public/index.html</code>.</p></div>
 <div class="actions"><button id="btn-apply-script" type="button" class="primary">Apply and run</button><button id="btn-sample-script" type="button">Use demo code</button><button id="btn-clear-script" type="button">Clear</button></div>
 </div>
-<section class="block"><h2>Status</h2>
+</div>
+<section class="back"><div class="block-head"><h2>Status</h2></div>
 <dl class="facts"><div><dt>Pixel</dt><dd id="pixel-status-pill">Not detected</dd></div><div><dt><code>_fbp</code> cookie</dt><dd id="fbp-status-pill">None</dd></div><div><dt><code>_fbc</code> cookie</dt><dd id="fbc-status-pill">None</dd></div></dl>
 </section>
 </section>
 
-<section id="events-tab" class="tab-panel" hidden>
-<header class="page-head"><div><h1 tabindex="-1">Events</h1><p class="lead">Send any of the 18 standard events, or your own.</p></div><div class="actions"><button id="btn-fire-all" type="button">Send all 18</button></div></header>
-<section class="block"><h2>Standard events</h2>
-<div class="chips category-filters" role="group" aria-label="Show">
-<button class="chip" data-filter="all" type="button" aria-pressed="true">All 18</button>
-<button class="chip" data-filter="ecommerce" type="button" aria-pressed="false">E-commerce</button>
-<button class="chip" data-filter="leads" type="button" aria-pressed="false">Leads and growth</button>
-<button class="chip" data-filter="discovery" type="button" aria-pressed="false">Discovery</button>
-</div>
-<ul id="standard-events-grid" class="event-rows"></ul>
+<section id="events-tab" class="tab-panel work" hidden>
+<header class="page-head"><div><h1 tabindex="-1">Events</h1><p class="lead">Press an event to send it to Meta. The ones you sent stay marked.</p></div><div class="actions"><button id="btn-fire-all" type="button">Send all 18</button></div></header>
+<section class="block" aria-label="Standard events">
+<div id="standard-events-grid"></div>
 </section>
 <section class="block"><div class="block-head"><h2>Edit before sending</h2><button id="btn-fire-custom" type="button" class="link">Try a custom event</button></div>
 <div class="fields">
@@ -57,7 +54,7 @@
 </section>
 </section>
 
-<section id="form-tab" class="tab-panel" hidden>
+<section id="form-tab" class="tab-panel work" hidden>
 <header class="page-head"><div><h1 tabindex="-1">Lead form</h1><p class="lead">Submit a real form and send Meta the event that goes with it.</p></div></header>
 <form id="lead-test-form">
 <section class="block"><h2>Person</h2><div class="fields">
@@ -87,7 +84,7 @@
 </form>
 </section>
 
-<section id="funnel-tab" class="tab-panel" hidden>
+<section id="funnel-tab" class="tab-panel work" hidden>
 <header class="page-head"><div><h1 tabindex="-1">Shop funnel</h1><p class="lead">Walk one product from search to purchase. Each step sends its event.</p></div></header>
 <section class="block"><h2>Steps</h2><ol class="steps"><li><button data-funnel-event="Search" type="button"><span class="step-number">1</span>Search</button></li><li><button data-funnel-event="ViewContent" type="button"><span class="step-number">2</span>ViewContent</button></li><li><button data-funnel-event="AddToWishlist" type="button"><span class="step-number">3</span>AddToWishlist</button></li><li><button data-funnel-event="AddToCart" type="button"><span class="step-number">4</span>AddToCart</button></li><li><button data-funnel-event="InitiateCheckout" type="button"><span class="step-number">5</span>InitiateCheckout</button></li><li><button data-funnel-event="AddPaymentInfo" type="button"><span class="step-number">6</span>AddPaymentInfo</button></li><li><button data-funnel-event="Purchase" type="button"><span class="step-number">7</span>Purchase</button></li></ol></section>
 <section class="block"><h2>Product</h2><div class="fields">
@@ -108,7 +105,8 @@
 </div></section>
 </section>
 
-<section id="arch-tab" class="tab-panel" hidden>
+<section id="arch-tab" class="tab-panel two stacked" hidden>
+<div class="work">
 <header class="page-head"><div><h1 tabindex="-1">How it works</h1><p class="lead">How a browser event and a server event reach Meta and count once. Select a box to read about it.</p></div></header>
 <div class="diagram-wrapper" tabindex="0" role="region" aria-label="Diagram"><svg viewBox="0 0 940 470" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="How a browser event and a server event reach Meta" class="diagram-svg">
 								<defs>
@@ -270,7 +268,8 @@
 								<!-- 9. Deduplication Engine to EMQ / Dataset -->
 								<path d="M 771,276 V 304" fill="none" stroke="#1877f2" stroke-width="1.5" marker-end="url(#arrow-blue)" />
 							</svg></div>
-<section class="block" id="arch-inspector-box" aria-live="polite">
+</div>
+<section class="back" id="arch-inspector-box" aria-live="polite">
 <p class="hint above" id="arch-info-tier">Focal component</p>
 <h2 id="arch-info-title">Meta Event Deduplication Engine</h2>
 <p id="arch-info-desc" class="prose">When both Meta Pixel (client) and Conversions API (server) send the same user interaction, Meta uses the combined event_name and event_id parameters within a 48-hour window to keep exactly one event for reporting and ad attribution while merging both data payloads to maximize match quality.</p>
@@ -278,7 +277,8 @@
 </section>
 </section>
 
-<section id="audience-scenarios-tab" class="tab-panel" hidden>
+<section id="audience-scenarios-tab" class="tab-panel two table-wide" hidden>
+<div class="work">
 <header class="page-head"><div><h1 tabindex="-1">Audience scenarios</h1><p class="lead">One made-up visitor per <code>LIVE TEST</code> audience, with the events that should put them in or keep them out. They are not test events, because Meta never uses those for audiences.</p></div></header>
 <div class="block"><div class="fields">
 <div class="field"><label for="aud-dataset-id">Dataset ID</label><input id="aud-dataset-id" type="text" inputmode="numeric" autocomplete="off" aria-describedby="aud-dataset-id-hint" /><p class="hint" id="aud-dataset-id-hint">The number of your Meta dataset or pixel.</p></div>
@@ -288,24 +288,28 @@
 </div>
 <div class="actions"><button id="aud-preview" type="button" class="primary">Preview</button><button id="aud-send" type="button">Send to Meta</button></div>
 <p id="aud-status" class="feedback" role="status" aria-live="polite"></p>
-<details id="aud-payload-details" hidden open><summary>What Meta would receive</summary><pre id="aud-payload" class="tall"></pre></details>
 </div>
+</div>
+<div class="back">
+<details id="aud-payload-details" class="block" hidden open><summary>What Meta would receive</summary><pre id="aud-payload" class="tall"></pre></details>
 <section class="block"><h2>Expected results</h2>
 <div class="scroll"><table class="stack">
 <thead><tr><th scope="col">Audience</th><th scope="col">Visitor</th><th scope="col">Events</th><th scope="col">Expected</th></tr></thead>
 <tbody id="aud-rows"></tbody></table></div>
 <p class="hint">Check the sizes in Meta Audiences after a few hours. Meta shows small audiences as "Below 1000".</p>
 </section>
+</div>
 </section>
 
-<section id="webhook-receiver-tab" class="tab-panel" hidden>
+<section id="webhook-receiver-tab" class="tab-panel two" hidden>
+<div class="work">
 <header class="page-head"><div><h1 tabindex="-1">Receive webhooks</h1><p class="lead">Point the MSuite Send Webhook step at this URL and see what arrives. Any method and content type works.</p></div><div class="actions"><button id="wh-new-bucket" type="button">New bucket</button></div></header>
 <div class="block"><div class="with-button"><div class="field"><label for="wh-capture-url">Capture URL</label><input id="wh-capture-url" type="text" readonly /></div><button id="wh-copy-url" type="button" class="primary">Copy URL</button></div>
 <p class="hint">Bucket <code id="wh-bucket-id-label">...</code></p><p id="wh-url-feedback" class="feedback" role="status" aria-live="polite"></p></div>
 <section class="block"><div class="block-head"><h2>Requests <span id="wh-req-count" class="count">0</span></h2><div class="actions"><button id="wh-toggle-poll" type="button">Pause</button><button id="wh-refresh-reqs" type="button">Refresh</button><button id="wh-clear-reqs" type="button">Clear</button></div></div>
 <p id="wh-reqs-status" class="feedback" role="status" aria-live="polite"></p>
 <div id="wh-duplicates-box" class="duplicates" hidden><h3>Idempotency keys</h3><div id="wh-duplicates-list" class="chips"></div></div>
-<div class="split"><div id="wh-req-list" class="request-list" role="listbox" aria-label="Captured requests, newest first"></div><div id="wh-req-detail"></div></div>
+<div id="wh-req-list" class="request-list" role="listbox" aria-label="Captured requests, newest first"></div>
 </section>
 <details class="block" id="wh-config"><summary>How this URL answers</summary>
 <div class="fields">
@@ -318,11 +322,13 @@
 <div class="field"><label for="wh-cfg-body">Reply body</label><textarea id="wh-cfg-body" rows="2" spellcheck="false" class="code">{"ok":true}</textarea></div>
 <div class="actions"><button id="wh-save-config" type="button" class="primary">Save</button></div><p id="wh-config-feedback" class="feedback" role="status" aria-live="polite"></p>
 </details>
+</div>
+<div class="back" id="wh-req-detail" role="region" aria-label="The chosen request"></div>
 </section>
 
-<section id="inbound-sender-tab" class="tab-panel" hidden>
+<section id="inbound-sender-tab" class="tab-panel two" hidden>
+<div class="work">
 <header class="page-head"><div><h1 tabindex="-1">Send webhooks</h1><p class="lead">Send signed requests to an MSuite inbound URL.</p></div></header>
-<div class="halves">
 <div class="block">
 <div class="field"><label for="inb-url">Inbound URL</label><input id="inb-url" type="url" /></div>
 <div class="fields">
@@ -342,16 +348,17 @@
 <div class="actions"><button id="inb-send-btn" type="button" class="primary">Send webhook</button><button id="inb-copy-curl" type="button">Copy as curl</button></div>
 <p id="inb-feedback" class="feedback" role="status" aria-live="polite"></p>
 </div>
-<div>
+</div>
+<div class="back">
 <section class="block"><div class="block-head"><h2>Responses <span id="inb-resp-count" class="count">0</span></h2><button id="inb-clear-resp" type="button">Clear</button></div><div id="inb-responses"></div></section>
 <section class="block"><h2>As a curl command</h2><p class="hint above">For a local site such as lemnia.localhost, run this in a terminal. Your browser makes the signature, so the secret stays here.</p><pre id="inb-curl-preview"></pre></section>
-</div></div>
+</div>
 </section>
 
-<section id="mentions-tab" class="tab-panel" hidden>
+<section id="mentions-tab" class="tab-panel two table-wide" hidden>
+<div class="work">
 <header class="page-head"><div><h1 tabindex="-1">Mentions</h1><p class="lead">Who tagged you, from the social mention webhooks in bucket <code id="mnt-bucket-id-label">...</code>.<span id="mnt-limit-note"></span></p></div><div class="actions"><button id="mnt-toggle-poll" type="button">Pause</button><button id="mnt-refresh" type="button">Refresh</button><button id="mnt-download-csv" type="button" class="primary">Download CSV</button></div></header>
 <p id="mnt-status" class="feedback" role="status" aria-live="polite"></p>
-<div class="block"><dl class="facts big"><div><dt>Mentions</dt><dd id="mnt-stat-total">0</dd></div><div><dt>People</dt><dd id="mnt-stat-users">0</dd></div><div><dt>Most active</dt><dd id="mnt-stat-top">&mdash;</dd></div><div><dt>Types</dt><dd id="mnt-stat-types">&mdash;</dd></div></dl></div>
 <div class="block"><div class="fields">
 <div class="field"><label for="mnt-search">Search</label><input id="mnt-search" type="search" aria-describedby="mnt-search-hint" /><p class="hint" id="mnt-search-hint">Name, ID or text.</p></div>
 <div class="field"><label for="mnt-filter-type">Type</label><select id="mnt-filter-type" ><option value="">All types</option></select></div>
@@ -359,17 +366,21 @@
 <div class="field"><label for="mnt-sort">Sort by</label><select id="mnt-sort" ><option value="count">Most mentions</option><option value="latest">Latest</option><option value="name">Name</option></select></div>
 </div>
 <label class="check"><input id="mnt-include-test" type="checkbox" /><span>Include test requests (<code>X-MSuite-Test: true</code>)</span></label></div>
-<div id="mnt-table-wrap" class="scroll"></div>
 <div class="block"><div class="with-button"><div class="field"><label for="mnt-capture-url">Capture URL</label><input id="mnt-capture-url" type="text" readonly /><p class="hint">The same URL as in Receive.</p></div><button id="mnt-copy-url" type="button">Copy URL</button></div></div>
 <details id="mnt-field-map-details" class="block"><summary>Field names</summary><p class="hint above">Where to read each value in the payload. Use dots for nested fields.</p>
 <div class="fields"><div class="field"><label for="mnt-map-username">Username</label><input id="mnt-map-username" type="text" data-map-key="username" spellcheck="false" /></div><div class="field"><label for="mnt-map-senderId">Sender ID</label><input id="mnt-map-senderId" type="text" data-map-key="senderId" spellcheck="false" /></div><div class="field"><label for="mnt-map-type">Type</label><input id="mnt-map-type" type="text" data-map-key="type" spellcheck="false" /></div><div class="field"><label for="mnt-map-platform">Platform</label><input id="mnt-map-platform" type="text" data-map-key="platform" spellcheck="false" /></div><div class="field"><label for="mnt-map-account">Account</label><input id="mnt-map-account" type="text" data-map-key="account" spellcheck="false" /></div><div class="field"><label for="mnt-map-text">Text</label><input id="mnt-map-text" type="text" data-map-key="text" spellcheck="false" /></div><div class="field"><label for="mnt-map-link">Link</label><input id="mnt-map-link" type="text" data-map-key="link" spellcheck="false" /></div><div class="field"><label for="mnt-map-at">Time</label><input id="mnt-map-at" type="text" data-map-key="at" spellcheck="false" /></div><div class="field"><label for="mnt-map-dedupeKey">Dedupe key</label><input id="mnt-map-dedupeKey" type="text" data-map-key="dedupeKey" spellcheck="false" /></div></div>
 <div class="actions"><button id="mnt-map-save" type="button" class="primary">Apply</button><button id="mnt-map-reset" type="button">Reset to defaults</button></div></details>
+</div>
+<div class="back">
+<dl class="facts big"><div><dt>Mentions</dt><dd id="mnt-stat-total">0</dd></div><div><dt>People</dt><dd id="mnt-stat-users">0</dd></div><div><dt>Most active</dt><dd id="mnt-stat-top">&mdash;</dd></div><div><dt>Types</dt><dd id="mnt-stat-types">&mdash;</dd></div></dl>
+<div id="mnt-table-wrap" class="scroll"></div>
+</div>
 </section>
 </div>
-<aside id="event-column" class="event-column" aria-label="Events sent" hidden>
+<aside id="event-column" class="back" aria-label="Events sent" hidden><div class="follow">
 <div class="block-head"><h2>Events sent <span id="log-count-badge" class="count">0</span></h2><button id="btn-clear-log" type="button">Clear</button></div>
 <div id="event-log"></div>
-</aside>
+</div></aside>
 </div>
 </main>
 </div>
