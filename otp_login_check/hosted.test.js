@@ -16,16 +16,21 @@ const SETTINGS = {
   OTP_ALLOWED_PHONES: "+91 98765-43210, +919876540429",
   OTP_PAGE_PASSWORD: PASSWORD,
 };
+const REDIS = "https://redis.example.com";
+const OPEN = { OTP_OPEN_TO_ALL: "yes", UPSTASH_REDIS_REST_URL: REDIS, UPSTASH_REDIS_REST_TOKEN: "redis-token" };
 const realFetch = globalThis.fetch;
 let auth;
 let calls;
+let counts;
 
 /** Answer calls to AUTH with a fake auth on this computer. No other address is ever called. */
 beforeEach(async () => {
   calls = [];
+  counts = new Map();
   auth = createFakeAuth({ code: CODE, apiKey: SETTINGS.OTP_AUTH_API_KEY, apiSecret: SETTINGS.OTP_AUTH_API_SECRET });
   await new Promise((done) => auth.listen(0, "127.0.0.1", done));
-  globalThis.fetch = (url, init) => {
+  globalThis.fetch = async (url, init) => {
+    if (new URL(url).origin === REDIS) return countInRedis(init);
     calls.push({ url: String(url), init });
     assert.equal(new URL(url).origin, AUTH);
     return realFetch(`http://127.0.0.1:${auth.address().port}${new URL(url).pathname}`, init);
@@ -35,18 +40,35 @@ beforeEach(async () => {
 
 afterEach(async () => {
   globalThis.fetch = realFetch;
-  for (const name of Object.keys(SETTINGS)) delete process.env[name];
+  for (const name of Object.keys({ ...SETTINGS, ...OPEN, ...LIMITS })) delete process.env[name];
   auth.closeAllConnections();
   await new Promise((done) => auth.close(done));
 });
 
+/** Upstash's REST pipeline, as far as the limits need it: INCR and EXPIRE. */
+async function countInRedis(init) {
+  assert.equal(init.headers.Authorization, "Bearer redis-token");
+  const results = JSON.parse(init.body).map(([command, key]) => {
+    if (command === "INCR") counts.set(key, (counts.get(key) ?? 0) + 1);
+    return { result: command === "INCR" ? counts.get(key) : 1 };
+  });
+  return Response.json(results);
+}
+
+/** Open the page to everyone: no password and no list of numbers. */
+function openToAll(changes = {}) {
+  for (const name of ["OTP_ALLOWED_PHONES", "OTP_PAGE_PASSWORD"]) delete process.env[name];
+  Object.assign(process.env, OPEN, changes);
+}
+
 /** Call the Vercel copy. */
-async function ask(action, body, method = "POST") {
+async function ask(action, body, method = "POST", visitor = "203.0.113.7") {
   const res = { setHeader() {}, end(text) { this.text = text; } };
-  await vercel({ method, url: `/api/otp/${action}`, headers: { "x-forwarded-host": "lab.vercel.app" }, body }, res);
+  await vercel({ method, url: `/api/otp/${action}`, headers: { "x-forwarded-host": "lab.vercel.app", "x-forwarded-for": visitor }, body }, res);
   return { status: res.statusCode, json: JSON.parse(res.text), text: res.text };
 }
 
+const LIMITS = { OTP_PHONE_PER_HOUR: "2", OTP_VISITOR_PER_HOUR: "3", OTP_TOTAL_PER_DAY: "4" };
 const real = (fields = {}) => ({ phone: PHONE, channel: "whatsapp", password: PASSWORD, ...fields });
 
 test("with the password, a real code is sent and works once", async () => {
@@ -163,5 +185,77 @@ test("the Cloudflare copy has practice codes only, whatever its settings say", a
   const send = (path, init) => worker.fetch(new Request(`https://lab.workers.dev/api/otp/${path}`, init), SETTINGS);
   assert.deepEqual(await (await send("status")).json(), { mode: "practice", practice_code: PRACTICE });
   await send("send", { method: "POST", body: JSON.stringify(real()) });
+  assert.equal(calls.length, 0);
+});
+
+const anyone = (last = "10", fields = {}) => ({ phone: `+9198765433${last}`, channel: "whatsapp", ...fields });
+const errorOf = async (...args) => (await ask(...args)).json.error_code;
+
+test("open to all: any number gets a real code, with no password", async () => {
+  openToAll();
+  assert.deepEqual((await ask("status", undefined, "GET")).json, { mode: "real", auth: "auth.example.com" });
+  assert.equal((await ask("send", anyone())).status, 200);
+  assert.equal((await ask("verify", anyone("10", { code: PRACTICE }))).json.error_code, "CODE_INVALID");
+  assert.equal((await ask("verify", anyone("10", { code: CODE }))).json.verified, true);
+  assert.equal(calls.length, 3);
+});
+
+test("open to all: each limit holds at its number, and no number is kept in Redis", async () => {
+  openToAll(LIMITS);
+  assert.deepEqual([await errorOf("send", anyone("11")), await errorOf("send", anyone("11"))], [undefined, undefined]);
+  assert.equal(await errorOf("send", anyone("11")), "CODE_LIMITED"); // the number's third
+  assert.equal(await errorOf("send", anyone("12")), "CODE_LIMITED"); // the visitor's fourth
+  assert.equal(await errorOf("send", anyone("12"), "POST", "203.0.113.8"), undefined);
+  assert.equal(await errorOf("send", anyone("13"), "POST", "203.0.113.8"), undefined);
+  assert.equal(await errorOf("send", anyone("14"), "POST", "203.0.113.9"), "CODE_LIMITED"); // the day's fifth
+  assert.equal(calls.length, 4);
+  assert.ok(!JSON.stringify([...counts.keys()]).includes("98765433"));
+});
+
+test("open to all: two sends at once can't both take the last place", async () => {
+  openToAll({ ...LIMITS, OTP_PHONE_PER_HOUR: "1" });
+  const both = await Promise.all([errorOf("send", anyone()), errorOf("send", anyone())]);
+  assert.deepEqual(both.sort(), ["CODE_LIMITED", undefined]);
+});
+
+test("open to all: if the counts can't be kept, nothing is sent", async () => {
+  openToAll();
+  const answer = globalThis.fetch;
+  for (const broken of [() => Promise.reject(new TypeError("down")), () => new Response("", { status: 500 }), () => Response.json([{ error: "ERR" }])]) {
+    globalThis.fetch = async (url, init) => (new URL(url).origin === REDIS ? broken() : answer(url, init));
+    const refused = await ask("send", anyone());
+    assert.deepEqual([refused.status, refused.json.error_code], [503, "LIMITS_UNAVAILABLE"]);
+  }
+  assert.equal(calls.length, 0);
+});
+
+test("open to all: a missing or bad setting keeps the page on practice codes", async () => {
+  for (const [name, value] of [
+    ["OTP_AUTH_URL", ""],
+    ["OTP_AUTH_API_KEY", " "],
+    ["OTP_AUTH_API_SECRET", ""],
+    ["UPSTASH_REDIS_REST_URL", ""],
+    ["UPSTASH_REDIS_REST_TOKEN", ""],
+    ["OTP_PHONE_PER_HOUR", "0"],
+    ["OTP_TOTAL_PER_DAY", "many"],
+    ["OTP_VISITOR_PER_HOUR", "-1"],
+  ]) {
+    Object.assign(process.env, SETTINGS);
+    for (const limit of Object.keys(LIMITS)) delete process.env[limit];
+    openToAll({ [name]: value });
+    const { json } = await ask("status", undefined, "GET");
+    assert.equal(json.mode, "practice", `${name}=${value}`);
+    assert.match(json.real_codes_off, new RegExp(name));
+    assert.equal((await ask("verify", anyone("10", { code: PRACTICE }))).status, 200);
+  }
+  assert.equal(calls.length, 0);
+});
+
+test("only OTP_OPEN_TO_ALL=yes opens the page", async () => {
+  for (const value of ["", "no", "0", "true", "1"]) {
+    Object.assign(process.env, SETTINGS, OPEN, { OTP_OPEN_TO_ALL: value });
+    assert.equal((await ask("status", undefined, "GET")).json.mode, "practice", value);
+    assert.equal((await ask("send", anyone())).status, 200);
+  }
   assert.equal(calls.length, 0);
 });

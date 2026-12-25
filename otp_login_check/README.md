@@ -8,7 +8,7 @@ app. This folder has the server side. The page is `public/otp.html`.
 |---|---|
 | `npm start` on your computer | Practice |
 | `npm run otp` on your computer | Real |
-| Hosted on Vercel | Practice. Real with the page's password, if you set it up. |
+| Hosted on Vercel | Practice. Real with the page's password, or for everyone, if you set it up. |
 | Hosted on Cloudflare | Practice only. There is no setting that makes it send real codes. |
 
 A request that reaches your computer through a tunnel such as ngrok is refused.
@@ -49,8 +49,8 @@ Restart the lab after you change `.env`.
 
 ## Real codes on Vercel
 
-**This sends real messages.** The page is public, so real codes need a password. Without the password, codes are
-practice codes.
+**This sends real messages.** The page is public. So real codes need a password, or limits if you open the page to
+everyone (see below). Without the password, codes are practice codes.
 
 1. On the Frappe site, create an integration user with the role **Auth Code Client**. Generate its API key.
 2. In Vercel, open the project. Go to **Settings > Environment Variables**. Add these for **Production** only:
@@ -68,6 +68,20 @@ practice codes.
 If a setting is missing or wrong, real codes stay off and the strip names the setting. If none is set, the page shows no
 password field. To turn real codes off, remove `OTP_PAGE_PASSWORD` and redeploy.
 
+### Open the page to everyone
+
+Set `OTP_OPEN_TO_ALL` to `yes`, and the three `OTP_AUTH_` settings. Then every code is real, for any number, with no
+password. `OTP_ALLOWED_PHONES` and `OTP_PAGE_PASSWORD` are not used. Any other value leaves the page closed.
+
+The limits are counted in the project's Upstash Redis (`UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`). If Upstash
+does not answer, no code is sent.
+
+| Setting | Limit | Default |
+|---|---|---|
+| `OTP_PHONE_PER_HOUR` | Codes for one number in an hour | 3 |
+| `OTP_VISITOR_PER_HOUR` | Codes for one IP address in an hour | 10 |
+| `OTP_TOTAL_PER_DAY` | Codes for the whole page in a day (UTC) | 100 |
+
 ## Test WhatsApp with a new number
 
 WhatsApp may not deliver a message to a person who did not message the business in the last 24 hours. `auth` can still
@@ -84,6 +98,8 @@ from `auth`. These come from the lab:
 | `PHONE_INVALID` | 400 | The number has no plus and country code. |
 | `PHONE_NOT_ALLOWED` | 403 | The number is not in `ALLOWED_PHONES`, or `OTP_ALLOWED_PHONES` on Vercel. |
 | `PASSWORD_WRONG` | 401 | Vercel: the password is not right. |
+| `CODE_LIMITED` | 429 | Vercel, open to everyone: a limit is reached. `auth` can also send it. |
+| `LIMITS_UNAVAILABLE` | 503 | Vercel, open to everyone: Upstash does not answer. |
 | `REAL_CODES_OFF` | 403 | Vercel: a password was typed, but a setting is missing or wrong. |
 | `AUTH_UNREACHABLE` | 502 | `auth` is stopped, takes more than 10 seconds, or refuses the API key. |
 | `BAD_REQUEST` | 400 | The request is not correct JSON. |

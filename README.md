@@ -17,7 +17,7 @@ The sidebar on the left opens every tool. Each page has its own address, so you 
 | Webhooks | Receive | `/#receive` | Capture requests at your own URL, check signatures and find duplicates |
 | Webhooks | Send | `/#send` | Send signed requests to an MSuite inbound URL |
 | Webhooks | Mentions | `/#mentions` | See who tagged you, from the captured requests |
-| Sign-in | OTP codes | `/otp.html` | Sign in with a one-time code from the `auth` app. Practice codes need nothing. Real codes work on your own computer, and on Vercel with a password. See [otp_login_check](otp_login_check/README.md) |
+| Sign-in | OTP codes | `/otp.html` | Sign in with a one-time code from the `auth` app. Practice codes need nothing. Real codes work on your own computer, and on Vercel with a password or for everyone within limits. See [otp_login_check](otp_login_check/README.md) |
 
 The strip at the top of each page says if the page sends something out. Amber: it does. Blue-grey: it does not.
 
