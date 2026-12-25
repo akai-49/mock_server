@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test tests/shell.test.js tests/capi.test.js tests/webhook.test.js tests/mentions.test.js tests/audience-scenarios.test.js otp_login_check/otp.test.js",
+    "test": "node --test tests/shell.test.js tests/capi.test.js tests/webhook.test.js tests/mentions.test.js tests/audience-scenarios.test.js otp_login_check/otp.test.js otp_login_check/hosted.test.js",
     "otp": "node --env-file=otp_login_check/.env server.js --real-codes",
     "cf:dev": "wrangler dev",
     "cf:dry-run": "wrangler deploy --dry-run",

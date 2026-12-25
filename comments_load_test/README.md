@@ -28,20 +28,20 @@ Run all database scripts from the bench `sites` directory with the bench Python.
 Small verification set (20 posts, 2,000 comments, 500 on one post):
 
 ```bash
-cd /Users/abhishek/Frappe/lemnia_client/frappe-bench/sites
+cd /Users/abhishek/Frappe/client/frappe-bench/sites
 ../env/bin/python /Users/abhishek/Frappe/mock_server/comments_load_test/generate.py \
   --site loadtest.localhost \
-  --bench-path /Users/abhishek/Frappe/lemnia_client/frappe-bench \
+  --bench-path /Users/abhishek/Frappe/client/frappe-bench \
   --posts 20 --comments 2000 --big-post 500 --reset
 ```
 
 Full 1,000,000-comment set:
 
 ```bash
-cd /Users/abhishek/Frappe/lemnia_client/frappe-bench/sites
+cd /Users/abhishek/Frappe/client/frappe-bench/sites
 ../env/bin/python /Users/abhishek/Frappe/mock_server/comments_load_test/generate.py \
   --site loadtest.localhost \
-  --bench-path /Users/abhishek/Frappe/lemnia_client/frappe-bench \
+  --bench-path /Users/abhishek/Frappe/client/frappe-bench \
   --posts 1000 --comments 1000000 --big-post 200000 --reset
 ```
 
@@ -50,10 +50,10 @@ Use `--reset` to delete only records created by these scripts (`LT-*` and `lt_wh
 ## Run Measurements
 
 ```bash
-cd /Users/abhishek/Frappe/lemnia_client/frappe-bench/sites
+cd /Users/abhishek/Frappe/client/frappe-bench/sites
 ../env/bin/python /Users/abhishek/Frappe/mock_server/comments_load_test/measure.py \
   --site loadtest.localhost \
-  --bench-path /Users/abhishek/Frappe/lemnia_client/frappe-bench \
+  --bench-path /Users/abhishek/Frappe/client/frappe-bench \
   --runs 5 \
   --out /Users/abhishek/Frappe/docs/comments-load-test.md
 ```

@@ -12,13 +12,19 @@ import { cleanPhone, isE164, PRACTICE_CODE, readFields, refusal } from "./practi
 
 export const HERE = "127.0.0.1";
 const DEFAULT_PORT = 8012;
-const AUTH_TIMEOUT_MS = 10_000;
+export const AUTH_TIMEOUT_MS = 10_000;
 const MAX_BODY_BYTES = 4096;
-const METHODS = { "/api/otp/send": "send_code", "/api/otp/verify": "verify_code" };
+export const METHODS = { "/api/otp/send": "send_code", "/api/otp/verify": "verify_code" };
 
 /** Whether a host name can only mean this computer. */
 function isLocal(hostname) {
   return hostname === "localhost" || hostname === HERE || hostname.endsWith(".localhost");
+}
+
+/** The numbers in a comma-separated list, clean, as a Set; null if one of them isn't a full number. */
+export function readPhones(list) {
+  const phones = list.split(",").map(cleanPhone).filter(Boolean);
+  return phones.every(isE164) ? new Set(phones) : null;
 }
 
 /** Read the settings. Throws an Error that names the one that is missing or refused. */
@@ -36,8 +42,8 @@ export function readConfig(env) {
   }
   const port = Number(env.PORT || DEFAULT_PORT);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("PORT must be a port number.");
-  const phones = (env.ALLOWED_PHONES ?? "").split(",").map(cleanPhone).filter(Boolean);
-  if (!phones.every(isE164)) {
+  const allowedPhones = readPhones(env.ALLOWED_PHONES ?? "");
+  if (!allowedPhones) {
     throw new Error("ALLOWED_PHONES must be numbers with a plus and a country code, separated by commas.");
   }
   return {
@@ -46,7 +52,7 @@ export function readConfig(env) {
     authUrl,
     apiKey: required("AUTH_API_KEY"),
     apiSecret: required("AUTH_API_SECRET"),
-    allowedPhones: new Set(phones),
+    allowedPhones,
     timeoutMs: AUTH_TIMEOUT_MS,
   };
 }
@@ -81,12 +87,12 @@ function postToAuth({ authUrl, apiKey, apiSecret }, method, fields, signal) {
   });
 }
 
-/** Ask auth, and give back its status and its own reply, or say why there is none. */
-async function askAuth(config, method, fields) {
+/** Ask auth, and give back its status and its own reply, or say why there is none. `post` carries the call. */
+export async function askAuth(config, method, fields, post = postToAuth) {
   const signal = AbortSignal.timeout(config.timeoutMs);
   let answer;
   try {
-    answer = await postToAuth(config, method, fields, signal);
+    answer = await post(config, method, fields, signal);
   } catch {
     const reason = signal.aborted ? "took too long; a code may still arrive" : "can't be reached";
     return refusal(502, "AUTH_UNREACHABLE", `auth ${reason}.`);
@@ -100,7 +106,7 @@ async function askAuth(config, method, fields) {
   return refusal(
     502,
     "AUTH_UNREACHABLE",
-    `auth answered ${answer.status} without a codes reply. Check AUTH_URL, the API key and its role.`,
+    `auth answered ${answer.status} without a codes reply. Check the auth address, the API key and its role.`,
   );
 }
 

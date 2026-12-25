@@ -29,6 +29,7 @@
 <form id="ask">
 <div class="field"><label for="phone">Mobile number</label><input id="phone" type="tel" autocomplete="tel" placeholder="+91 98765 43210" required aria-describedby="phone-error phone-hint" /><p id="phone-error" class="hint bad" role="alert"></p><p id="phone-hint" class="hint">Start with the country code.</p></div>
 <fieldset><legend>Send the code by</legend><div class="pick"><label><input type="radio" name="channel" value="whatsapp" checked /> WhatsApp</label><label><input type="radio" name="channel" value="sms" /> SMS</label></div></fieldset>
+<div id="real" class="field" hidden><label for="password">Password for real codes</label><input id="password" type="password" autocomplete="off" aria-describedby="password-error password-hint" /><p id="password-error" class="hint bad" role="alert"></p><p id="password-hint" class="hint">Leave it empty for practice codes. With it, the code goes to the phone.</p></div>
 <button id="send" class="primary">Send code</button>
 </form>
 

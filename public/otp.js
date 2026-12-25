@@ -8,9 +8,11 @@ const CHANNELS = { whatsapp: "WhatsApp", sms: "SMS" };
 const REPLY_COLUMNS = ["Time", "Call", "Status", "Took", "Result"];
 const CLOCK_MS = 1000;
 
-/** The code that is waiting: `{phone, channel, shown, at}`. A code is checked with the channel that it went to. */
+/** The code that is waiting: `{phone, channel, password, shown, at}`. It is checked with the channel and password it was sent with. */
 let sent = null;
 let isBusy = false;
+/** What the server says about its codes: `{mode, practice_code, auth, real_codes, real_codes_off}`. */
+let lab = {};
 
 /** "1 second", "24 seconds", "3 minutes": the time since `start`, by the clock, so a sleeping tab stays right. */
 function timeSince(start) {
@@ -98,18 +100,19 @@ async function post(action, fields, button) {
 }
 
 /** Ask for a code. If that fails, a code that was sent before still works, so its step stays as it is. */
-async function send(phone, channel, button) {
+async function send(phone, channel, password, button) {
 	const isFirst = !sent;
-	const field = isFirst ? "phone" : "code";
-	setError(field, "");
-	const reply = await post("send", { phone, channel }, button);
+	for (const name of ["phone", "password", "code"]) setError(name, "");
+	const reply = await post("send", { phone, channel, password }, button);
 	if (!reply) return;
 	if (!reply.success) {
+		const isPassword = ["PASSWORD_WRONG", "REAL_CODES_OFF"].includes(reply.error_code);
+		const field = !isFirst ? "code" : isPassword ? "password" : "phone";
 		setError(field, reply.message);
 		$(field).focus();
 		return;
 	}
-	sent = { phone, channel, shown: reply.masked_phone || "your number", at: Date.now() };
+	sent = { phone, channel, password, shown: reply.masked_phone || "your number", at: Date.now() };
 	$("code").value = "";
 	$("other").textContent = `Send by ${CHANNELS[otherChannel()]} instead`;
 	showSentTo();
@@ -125,7 +128,8 @@ function otherChannel() {
 /** Check the typed code. */
 async function verify() {
 	setError("code", "");
-	const reply = await post("verify", { phone: sent.phone, channel: sent.channel, code: $("code").value.trim() }, $("verify"));
+	const { phone, channel, password } = sent;
+	const reply = await post("verify", { phone, channel, password, code: $("code").value.trim() }, $("verify"));
 	if (!reply) return;
 	if (!reply.success) {
 		setError("code", reply.message);
@@ -144,37 +148,43 @@ function startAgain() {
 	if (isBusy) return;
 	sent = null;
 	$("news").textContent = "";
-	setError("phone", "");
-	setError("code", "");
+	for (const name of ["phone", "password", "code"]) setError(name, "");
 	showStep("ask", "phone");
+}
+
+/** Say in the strip what the next code will be. On a hosted copy, a password changes it from practice to real. */
+function showMode() {
+	const auth = lab.mode === "real" ? lab.auth : $("password").value.trim() && lab.real_codes;
+	if (auth) setStrip(true, "Sends for real.", `Codes go to phones through ${auth}.`);
+	else if (lab.mode === "practice") setStrip(false, "Practice.", `Nothing is sent. The code is ${lab.practice_code}. ${lab.real_codes_off ? `Real codes are off: ${lab.real_codes_off}` : ""}`);
+	else setStrip(false, "Sends nothing.", "OTP codes don't work through this address.");
 }
 
 /** Ask the server which codes it sends. A hosted copy gives practice codes, and a tunnel to this computer gets a refusal. */
 async function start() {
 	initShell("otp");
-	let status = {};
 	try {
-		status = await (await fetch("/api/otp/status")).json();
+		lab = await (await fetch("/api/otp/status")).json();
 	} catch {
 		// no lab server: answered below
 	}
-	if (status.mode === "real") setStrip(true, "Sends for real.", `Codes go to phones through ${status.auth}.`);
-	else if (status.mode === "practice") setStrip(false, "Practice.", `Nothing is sent. The code is ${status.practice_code}.`);
-	else setStrip(false, "Sends nothing.", "OTP codes don't work through this address.");
-	$("otp").hidden = !status.mode;
-	$("unavailable").hidden = Boolean(status.mode);
+	showMode();
+	$("real").hidden = !lab.real_codes;
+	$("otp").hidden = !lab.mode;
+	$("unavailable").hidden = Boolean(lab.mode);
 }
 
 $("ask").addEventListener("submit", (event) => {
 	event.preventDefault();
-	send($("phone").value, document.querySelector("[name=channel]:checked").value, $("send"));
+	send($("phone").value, document.querySelector("[name=channel]:checked").value, $("password").value, $("send"));
 });
 $("check").addEventListener("submit", (event) => {
 	event.preventDefault();
 	verify();
 });
-$("again").addEventListener("click", () => send(sent.phone, sent.channel, $("again")));
-$("other").addEventListener("click", () => send(sent.phone, otherChannel(), $("other")));
+$("again").addEventListener("click", () => send(sent.phone, sent.channel, sent.password, $("again")));
+$("other").addEventListener("click", () => send(sent.phone, otherChannel(), sent.password, $("other")));
 for (const id of ["change", "restart"]) $(id).addEventListener("click", startAgain);
+$("password").addEventListener("input", showMode);
 setInterval(showSentTo, CLOCK_MS);
 start();
