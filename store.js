@@ -233,6 +233,34 @@ export function createMemoryStore({
 }
 
 /**
+ * Create a function that runs a batch of Redis commands via Upstash REST `/pipeline`.
+ *
+ * @param {object} params Upstash configuration.
+ * @param {string} params.url Upstash REST base URL.
+ * @param {string} params.token Upstash REST bearer token (sent only in Authorization header).
+ * @param {typeof fetch} [params.fetchFn] Fetch implementation.
+ * @returns {(commands: Array<Array<string|number>>) => Promise<Array<{ result: unknown, error?: string }>>} Runs the
+ *   commands; rejects when Upstash does not answer with a success.
+ */
+export function createPipeline({ url, token, fetchFn = fetch }) {
+	const baseUrl = String(url).replace(/\/+$/, "");
+	return async (commands) => {
+		const res = await fetchFn(`${baseUrl}/pipeline`, {
+			method: "POST",
+			headers: {
+				Authorization: `Bearer ${token}`,
+				"Content-Type": "application/json",
+			},
+			body: JSON.stringify(commands),
+		});
+		if (!res.ok) {
+			throw new Error(`Upstash Redis request failed with HTTP ${res.status}`);
+		}
+		return res.json();
+	};
+}
+
+/**
  * Create an Upstash Redis REST-backed store using the `/pipeline` endpoint.
  *
  * @param {object} params Upstash configuration.
@@ -250,32 +278,11 @@ export function createUpstashStore({
 	ttlSeconds = BUCKET_TTL_SECONDS,
 	fetchFn = fetch,
 }) {
-	const baseUrl = String(url).replace(/\/+$/, "");
+	const pipeline = createPipeline({ url, token, fetchFn });
 	const reqKey = (bucket) => `wh:req:${bucket}`;
 	const cfgKey = (bucket) => `wh:cfg:${bucket}`;
 	const failKey = (bucket) => `wh:fail:${bucket}`;
 	const dropKey = (bucket) => `wh:drop:${bucket}`;
-
-	/**
-	 * Execute a batch of Redis commands via Upstash REST `/pipeline`.
-	 *
-	 * @param {Array<Array<string|number>>} commands Redis commands.
-	 * @returns {Promise<Array<{ result: unknown, error?: string }>>} Pipeline responses.
-	 */
-	async function pipeline(commands) {
-		const res = await fetchFn(`${baseUrl}/pipeline`, {
-			method: "POST",
-			headers: {
-				Authorization: `Bearer ${token}`,
-				"Content-Type": "application/json",
-			},
-			body: JSON.stringify(commands),
-		});
-		if (!res.ok) {
-			throw new Error(`Upstash Redis request failed with HTTP ${res.status}`);
-		}
-		return res.json();
-	}
 
 	/**
 	 * Atomically decrement a counter key (`wh:fail:<bucket>` or `wh:drop:<bucket>`).

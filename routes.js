@@ -204,7 +204,7 @@ export async function dispatchApiRoute({
 
 	// hosted copies only: the local server answers these itself, before it comes here
 	if (pathname.startsWith("/api/otp/")) {
-		const { status, body } = await answerOtp({ method, pathname, readBody });
+		const { status, body } = await answerOtp({ method, pathname, readBody, clientIp });
 		return { status, data: body };
 	}
 
