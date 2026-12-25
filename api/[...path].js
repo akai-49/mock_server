@@ -1,3 +1,4 @@
+import { answerHosted } from "../otp_login_check/hosted.js";
 import { dispatchApiRoute } from "../routes.js";
 import { dispatchWebhookRoute, MAX_BODY_BYTES as WEBHOOK_MAX_BODY_BYTES } from "../webhook.js";
 
@@ -118,6 +119,7 @@ export default async function handler(req, res) {
 		},
 		clientIp,
 		userAgent,
+		answerOtp: (request) => answerHosted(request, process.env),
 		// Only the Audience scenarios token; webhook routes keep their defaults.
 		env: {
 				META_CAPI_ACCESS_TOKEN: process.env.META_CAPI_ACCESS_TOKEN,

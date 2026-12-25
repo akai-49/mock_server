@@ -1,0 +1,167 @@
+import { test, beforeEach, afterEach } from "node:test";
+import assert from "node:assert/strict";
+import { createFakeAuth } from "./fake_auth.js";
+import worker from "../worker.js";
+import vercel from "../api/[...path].js";
+
+const PHONE = "+919876543210";
+const CODE = "135790"; // not the practice code, so a practice answer can't pass for a real one
+const PRACTICE = "246810";
+const PASSWORD = "a-long-test-password";
+const AUTH = "https://auth.example.com";
+const SETTINGS = {
+  OTP_AUTH_URL: AUTH,
+  OTP_AUTH_API_KEY: "test-key-abc",
+  OTP_AUTH_API_SECRET: "test-secret-xyz",
+  OTP_ALLOWED_PHONES: "+91 98765-43210, +919876540429",
+  OTP_PAGE_PASSWORD: PASSWORD,
+};
+const realFetch = globalThis.fetch;
+let auth;
+let calls;
+
+/** Answer calls to AUTH with a fake auth on this computer. No other address is ever called. */
+beforeEach(async () => {
+  calls = [];
+  auth = createFakeAuth({ code: CODE, apiKey: SETTINGS.OTP_AUTH_API_KEY, apiSecret: SETTINGS.OTP_AUTH_API_SECRET });
+  await new Promise((done) => auth.listen(0, "127.0.0.1", done));
+  globalThis.fetch = (url, init) => {
+    calls.push({ url: String(url), init });
+    assert.equal(new URL(url).origin, AUTH);
+    return realFetch(`http://127.0.0.1:${auth.address().port}${new URL(url).pathname}`, init);
+  };
+  Object.assign(process.env, SETTINGS);
+});
+
+afterEach(async () => {
+  globalThis.fetch = realFetch;
+  for (const name of Object.keys(SETTINGS)) delete process.env[name];
+  auth.closeAllConnections();
+  await new Promise((done) => auth.close(done));
+});
+
+/** Call the Vercel copy. */
+async function ask(action, body, method = "POST") {
+  const res = { setHeader() {}, end(text) { this.text = text; } };
+  await vercel({ method, url: `/api/otp/${action}`, headers: { "x-forwarded-host": "lab.vercel.app" }, body }, res);
+  return { status: res.statusCode, json: JSON.parse(res.text), text: res.text };
+}
+
+const real = (fields = {}) => ({ phone: PHONE, channel: "whatsapp", password: PASSWORD, ...fields });
+
+test("with the password, a real code is sent and works once", async () => {
+  const sent = await ask("send", real());
+  assert.deepEqual([sent.status, sent.json.success], [200, true]);
+  assert.equal(calls[0].url, `${AUTH}/api/method/auth.api.v1.codes.send_code`);
+  assert.deepEqual(JSON.parse(calls[0].init.body), { phone: PHONE, channel: "whatsapp" });
+  const practice = await ask("verify", real({ code: PRACTICE }));
+  assert.deepEqual([practice.status, practice.json.error_code], [401, "CODE_INVALID"]);
+  const right = await ask("verify", real({ code: CODE }));
+  assert.deepEqual([right.status, right.json.verified], [200, true]);
+  assert.equal((await ask("verify", real({ code: CODE }))).status, 401);
+});
+
+test("without a password, codes are practice codes and auth is never called", async () => {
+  for (const password of [undefined, "", "  "]) {
+    assert.equal((await ask("send", real({ password }))).status, 200);
+    assert.equal((await ask("verify", real({ password, code: PRACTICE }))).status, 200);
+  }
+  assert.equal(calls.length, 0);
+});
+
+test("a wrong password is refused, and auth is never called", async () => {
+  for (const password of ["wrong", PASSWORD.slice(0, -1), `${PASSWORD}x`, PASSWORD.toUpperCase(), "पासवर्ड🔑", 1, true, {}, [PASSWORD]]) {
+    for (const action of ["send", "verify"]) {
+      const refused = await ask(action, real({ password, code: PRACTICE }));
+      assert.deepEqual([refused.status, refused.json.error_code], [401, "PASSWORD_WRONG"], JSON.stringify(password));
+    }
+  }
+  assert.equal(calls.length, 0);
+});
+
+test("only a listed number gets a real code", async () => {
+  for (const action of ["send", "verify"]) {
+    const refused = await ask(action, real({ phone: "+919876543211", code: CODE }));
+    assert.deepEqual([refused.status, refused.json.error_code], [403, "PHONE_NOT_ALLOWED"]);
+  }
+  assert.equal((await ask("send", real({ phone: "98765 43210" }))).json.error_code, "PHONE_INVALID");
+  assert.equal((await ask("send", real({ channel: undefined }))).json.error_code, "BAD_REQUEST");
+  assert.equal(calls.length, 0);
+  assert.equal((await ask("send", real({ phone: "+91 (98765) 43210" }))).status, 200);
+});
+
+test("auth's refusals pass through", async () => {
+  const limited = await ask("send", real({ phone: "+919876540429" }));
+  assert.deepEqual([limited.status, limited.json.error_code], [429, "CODE_LIMITED"]);
+  assert.equal(calls.length, 1);
+});
+
+test("an auth that fails, redirects or refuses the key is reported, and the key is not sent on", async () => {
+  const answers = [
+    () => Promise.reject(new TypeError("fetch failed")),
+    () => new Response("", { status: 302, headers: { location: "https://elsewhere.example.com" } }),
+    () => new Response("<html>", { status: 200 }),
+    () => Response.json({ exc_type: "AuthenticationError" }, { status: 401 }),
+  ];
+  for (const answer of answers) {
+    let options;
+    globalThis.fetch = async (_url, init) => ((options = init), answer());
+    const failed = await ask("send", real());
+    assert.deepEqual([failed.status, failed.json.error_code], [502, "AUTH_UNREACHABLE"]);
+    assert.equal(options.redirect, "manual");
+  }
+});
+
+test("the status names the auth, and no answer gives a secret away", async () => {
+  const status = await ask("status", undefined, "GET");
+  assert.deepEqual(status.json, { mode: "practice", practice_code: PRACTICE, real_codes: "auth.example.com" });
+  const answers = [status, await ask("send", real()), await ask("send", real({ password: "wrong" }))];
+  for (const { text } of answers) {
+    for (const hidden of [SETTINGS.OTP_AUTH_API_KEY, SETTINGS.OTP_AUTH_API_SECRET, PASSWORD, PHONE]) {
+      assert.ok(!text.includes(hidden), hidden);
+    }
+  }
+});
+
+test("a missing or bad setting turns real codes off, and the status names it", async () => {
+  const bad = [
+    ...Object.keys(SETTINGS).map((name) => [name, " "]),
+    ["OTP_AUTH_URL", "http://auth.example.com"],
+    ["OTP_AUTH_URL", "https://user:pass@auth.example.com"],
+    ["OTP_AUTH_URL", "auth.example.com"],
+    ["OTP_ALLOWED_PHONES", "9876543210"],
+    ["OTP_ALLOWED_PHONES", ","],
+    ["OTP_PAGE_PASSWORD", "x".repeat(15)],
+  ];
+  for (const [name, value] of bad) {
+    Object.assign(process.env, SETTINGS, { [name]: value });
+    const { json } = await ask("status", undefined, "GET");
+    assert.deepEqual([json.mode, json.real_codes], ["practice", undefined], `${name}=${value}`);
+    assert.match(json.real_codes_off, new RegExp(name));
+    const refused = await ask("send", real());
+    assert.deepEqual([refused.status, refused.json.error_code], [403, "REAL_CODES_OFF"], `${name}=${value}`);
+    assert.equal((await ask("send", real({ password: "" }))).status, 200);
+  }
+  Object.assign(process.env, SETTINGS, { OTP_PAGE_PASSWORD: "x".repeat(16) });
+  assert.equal((await ask("status", undefined, "GET")).json.real_codes, "auth.example.com");
+  assert.equal(calls.length, 0);
+});
+
+test("with no settings at all, the status says nothing about real codes", async () => {
+  for (const name of Object.keys(SETTINGS)) delete process.env[name];
+  assert.deepEqual((await ask("status", undefined, "GET")).json, { mode: "practice", practice_code: PRACTICE });
+});
+
+test("unknown routes and broken bodies are refused", async () => {
+  assert.equal((await ask("nope", real())).status, 404);
+  assert.equal((await ask("send", undefined, "GET")).status, 404);
+  for (const body of ["{", "null", "[]", undefined]) assert.equal((await ask("send", body)).status, 400, String(body));
+  assert.equal(calls.length, 0);
+});
+
+test("the Cloudflare copy has practice codes only, whatever its settings say", async () => {
+  const send = (path, init) => worker.fetch(new Request(`https://lab.workers.dev/api/otp/${path}`, init), SETTINGS);
+  assert.deepEqual(await (await send("status")).json(), { mode: "practice", practice_code: PRACTICE });
+  await send("send", { method: "POST", body: JSON.stringify(real()) });
+  assert.equal(calls.length, 0);
+});

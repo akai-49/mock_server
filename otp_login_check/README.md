@@ -8,7 +8,8 @@ app. This folder has the server side. The page is `public/otp.html`.
 |---|---|
 | `npm start` on your computer | Practice |
 | `npm run otp` on your computer | Real |
-| Hosted on Vercel or Cloudflare | Practice only. There is no setting that makes it send real codes. |
+| Hosted on Vercel | Practice. Real with the page's password, if you set it up. |
+| Hosted on Cloudflare | Practice only. There is no setting that makes it send real codes. |
 
 A request that reaches your computer through a tunnel such as ngrok is refused.
 
@@ -46,7 +47,28 @@ Open `http://localhost:4321/otp.html`, or the hosted page. The page shows the co
 
 Restart the lab after you change `.env`.
 
-### Test WhatsApp with a new number
+## Real codes on Vercel
+
+**This sends real messages.** The page is public, so real codes need a password. Without the password, codes are
+practice codes.
+
+1. On the Frappe site, create an integration user with the role **Auth Code Client**. Generate its API key.
+2. In Vercel, open the project. Go to **Settings > Environment Variables**. Add these for **Production** only:
+
+| Setting | Meaning |
+|---|---|
+| `OTP_AUTH_URL` | The site that has the `auth` app. It must start with `https://`. |
+| `OTP_AUTH_API_KEY`, `OTP_AUTH_API_SECRET` | The integration user's key. The browser never gets it. |
+| `OTP_ALLOWED_PHONES` | The only numbers that can get a real code, separated by commas. |
+| `OTP_PAGE_PASSWORD` | The page's password, at least 16 characters. Use a random one. |
+
+3. Redeploy. Vercel gives new settings to new deployments only.
+4. Open the hosted page. Type the password under **Password for real codes**. The strip at the top becomes amber.
+
+If a setting is missing or wrong, real codes stay off and the strip names the setting. If none is set, the page shows no
+password field. To turn real codes off, remove `OTP_PAGE_PASSWORD` and redeploy.
+
+## Test WhatsApp with a new number
 
 WhatsApp may not deliver a message to a person who did not message the business in the last 24 hours. `auth` can still
 answer success. To test this, use a phone that never messaged the business number, with its owner's permission. Look for
@@ -60,7 +82,9 @@ from `auth`. These come from the lab:
 | Error code | HTTP | When |
 |---|---|---|
 | `PHONE_INVALID` | 400 | The number has no plus and country code. |
-| `PHONE_NOT_ALLOWED` | 403 | The number is not in `ALLOWED_PHONES`. |
+| `PHONE_NOT_ALLOWED` | 403 | The number is not in `ALLOWED_PHONES`, or `OTP_ALLOWED_PHONES` on Vercel. |
+| `PASSWORD_WRONG` | 401 | Vercel: the password is not right. |
+| `REAL_CODES_OFF` | 403 | Vercel: a password was typed, but a setting is missing or wrong. |
 | `AUTH_UNREACHABLE` | 502 | `auth` is stopped, takes more than 10 seconds, or refuses the API key. |
 | `BAD_REQUEST` | 400 | The request is not correct JSON. |
 | `LAB_STOPPED` | None | The page gets no answer from the lab. |
@@ -69,7 +93,7 @@ from `auth`. These come from the lab:
 ## Test
 
 ```bash
-node --test otp_login_check/otp.test.js
+node --test otp_login_check/otp.test.js otp_login_check/hosted.test.js
 ```
 
 The tests use the fake auth. They send nothing.

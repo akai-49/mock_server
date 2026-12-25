@@ -174,7 +174,7 @@ async function dispatchAudienceScenarios({ method, readBody, clientIp, userAgent
  * Dispatch shared `/api/*` routes for both the local Node server and Cloudflare Worker.
  * Returns `null` for non-API paths so the caller can serve static assets.
  *
- * @param {object} params Route invocation parameters.
+ * @param {object} params Route invocation parameters. `answerOtp` answers `/api/otp/*`; without it, codes are practice.
  * @returns {Promise<{ status: number, data: unknown } | null>} JSON response descriptor or null.
  */
 export async function dispatchApiRoute({
@@ -189,6 +189,7 @@ export async function dispatchApiRoute({
 	env = {},
 	fetchFn = fetch,
 	dnsLookupFn,
+	answerOtp = answerPractice,
 }) {
 	if (!pathname.startsWith("/api/")) {
 		return null;
@@ -203,7 +204,7 @@ export async function dispatchApiRoute({
 
 	// hosted copies only: the local server answers these itself, before it comes here
 	if (pathname.startsWith("/api/otp/")) {
-		const { status, body } = await answerPractice({ method, pathname, readBody });
+		const { status, body } = await answerOtp({ method, pathname, readBody });
 		return { status, data: body };
 	}
 
