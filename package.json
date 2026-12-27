@@ -1,12 +1,14 @@
 {
   "name": "meta-capi-test-site",
   "version": "1.0.0",
-  "description": "MSuite Test Lab: test the Meta Pixel, Conversions API, website audiences, webhooks and sign-in codes, locally or hosted.",
+  "description": "MSuite Test Lab: test the Meta Pixel, Conversions API, website audiences, webhooks, AI calling and sign-in codes, locally or hosted.",
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test tests/shell.test.js tests/capi.test.js tests/webhook.test.js tests/mentions.test.js tests/audience-scenarios.test.js otp_login_check/otp.test.js otp_login_check/hosted.test.js",
+    "test": "node --test tests/shell.test.js tests/capi.test.js tests/webhook.test.js tests/mentions.test.js tests/audience-scenarios.test.js otp_login_check/otp.test.js otp_login_check/hosted.test.js calling_check/calls.test.js calling_check/stub.test.js",
     "otp": "node --env-file=otp_login_check/.env server.js --real-codes",
+    "calls": "node --env-file=calling_check/.env server.js",
+    "calls:backend": "node --env-file=calling_check/.env voice-backend-stub.js",
     "cf:dev": "wrangler dev",
     "cf:dry-run": "wrangler deploy --dry-run",
     "cf:deploy": "wrangler deploy"

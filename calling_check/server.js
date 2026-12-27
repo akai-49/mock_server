@@ -1,0 +1,197 @@
+/**
+ * The server side of the Calls page. It uses the AI Calling API as an outside application does: the browser talks to
+ * this server, and only this server calls the MSuite site, with its API key.
+ *
+ * It answers this computer only, and calls only the numbers in ALLOWED_PHONES. The webhook route is the exception: it
+ * also answers through a tunnel, and accepts signed messages only.
+ */
+import { createHmac, timingSafeEqual } from "node:crypto";
+import http from "node:http";
+import https from "node:https";
+import { cleanPhone, isE164 } from "../otp_login_check/practice.js";
+import { HERE, isFromOurPage, isJson, isLocal, parseObject, readBytes, readPhones } from "../otp_login_check/server.js";
+
+const API = "/api/method/ai_calling.ai_calling.api_v1.";
+const SITE_TIMEOUT_MS = 40_000; // a staff call passes the site, the provider and the voice backend
+const MAX_BODY_BYTES = 64 * 1024; // 30 questions with their descriptions
+const MAX_WEBHOOK_AGE_MS = 5 * 60_000;
+const WEBHOOKS_KEPT = 50;
+const STAFF_ID = "test-lab"; // the staff member's ID in this application
+const START_FIELDS = ["mode", "phone", "name", "external_ref", "idempotency_key"];
+
+/** An answer in the shape of the API's own errors. */
+function refusal(status, code, detail) {
+	return { status, body: { accepted: false, code, detail } };
+}
+
+/**
+ * Read the settings.
+ *
+ * @param {Record<string, string | undefined>} env Environment, from calling_check/.env.
+ * @returns {object|null} The settings; null when CALL_SITE_URL is not set, which means that the page is not in use.
+ * @throws {Error} Names the setting that is missing or wrong.
+ */
+export function readCallConfig(env) {
+	const address = (env.CALL_SITE_URL ?? "").trim();
+	if (!address) return null;
+	/** A setting that must have a value. */
+	const required = (name) => {
+		const value = (env[name] ?? "").trim();
+		if (!value) throw new Error(`Set ${name} in calling_check/.env.`);
+		return value;
+	};
+	const siteUrl = URL.canParse(address) ? new URL(address) : null;
+	const isSafe = siteUrl?.protocol === "https:" || (siteUrl?.protocol === "http:" && isLocal(siteUrl.hostname));
+	if (!isSafe || siteUrl.username || siteUrl.password) {
+		throw new Error("CALL_SITE_URL must start with https://, or be a site on this computer.");
+	}
+	const fromNumber = cleanPhone(required("CALL_FROM_NUMBER"));
+	if (!isE164(fromNumber)) throw new Error("CALL_FROM_NUMBER must have a plus and a country code.");
+	const allowedPhones = readPhones(env.ALLOWED_PHONES ?? "");
+	if (!allowedPhones) {
+		throw new Error("ALLOWED_PHONES must be numbers with a plus and a country code, separated by commas.");
+	}
+	return {
+		siteUrl,
+		apiKey: required("CALL_API_KEY"),
+		apiSecret: required("CALL_API_SECRET"),
+		fromNumber,
+		assistant: (env.CALL_ASSISTANT ?? "").trim(),
+		allowedPhones,
+		webhookSecret: (env.CALL_WEBHOOK_SECRET ?? "").trim(),
+		timeoutMs: SITE_TIMEOUT_MS,
+		webhooks: [],
+	};
+}
+
+/** Send one request to the site. Resolves to its status and text; rejects if there is no answer. */
+function send({ siteUrl, apiKey, apiSecret }, method, path, fields, signal) {
+	const isPlain = siteUrl.protocol === "http:";
+	return new Promise((resolve, reject) => {
+		const request = (isPlain ? http : https).request(
+			{
+				host: isPlain ? HERE : siteUrl.hostname, // plain http never leaves this computer
+				port: siteUrl.port || undefined,
+				path,
+				method,
+				headers: {
+					host: siteUrl.host, // tells Frappe which site
+					authorization: `token ${apiKey}:${apiSecret}`,
+					accept: "application/json",
+					...(fields && { "content-type": "application/json" }),
+				},
+				signal,
+			},
+			(response) => {
+				let text = "";
+				response.setEncoding("utf8");
+				response.on("data", (part) => (text += part));
+				response.on("end", () => resolve({ status: response.statusCode, text }));
+				response.on("error", reject);
+			},
+		);
+		request.on("error", reject);
+		request.end(fields && JSON.stringify(fields));
+	});
+}
+
+/**
+ * Call one method of the API.
+ *
+ * @param {object} config Settings.
+ * @param {"GET"|"POST"} method HTTP method.
+ * @param {string} name API method, with its query.
+ * @param {object} [fields] JSON body.
+ * @returns {Promise<{status: number, body: object}>} The API's own answer, or 502 NO_ANSWER when there is none.
+ */
+async function askSite(config, method, name, fields) {
+	const signal = AbortSignal.timeout(config.timeoutMs);
+	let answer;
+	try {
+		answer = await send(config, method, API + name, fields, signal);
+	} catch {
+		return refusal(502, "NO_ANSWER", signal.aborted ? "The site took too long." : "The site can't be reached.");
+	}
+	const message = parseObject(Buffer.from(answer.text))?.message;
+	if (message && typeof message === "object") return { status: answer.status, body: message };
+	const why = [401, 403].includes(answer.status) ? "The API key, its secret or its role is wrong." : "Is this the right site?";
+	return refusal(502, "NO_ANSWER", `The site answered ${answer.status} without a reply of the API. ${why}`);
+}
+
+/** Start a call, if the number may be called. The number that calls and the assistant come from the settings. */
+function startCall(config, fields) {
+	const isAllowed = (phone) => typeof phone === "string" && config.allowedPhones.has(phone);
+	const { mode, phone, agent_phone: agentPhone, questions } = fields;
+	if (!isAllowed(phone) || (mode === "staff_phone" && !isAllowed(agentPhone))) {
+		return refusal(403, "PHONE_NOT_ALLOWED", "Add this number to ALLOWED_PHONES in calling_check/.env, then restart the lab.");
+	}
+	const byMode = mode === "ai" ? { assistant: config.assistant, questions } : { agent_ref: STAFF_ID };
+	if (mode === "staff_phone") byMode.agent_phone = agentPhone;
+	const common = Object.fromEntries(START_FIELDS.map((name) => [name, fields[name]]));
+	return askSite(config, "POST", "start_call", { ...common, from_number: config.fromNumber, ...byMode });
+}
+
+/** Whether a webhook message is from MSuite and new: section 7 of the API guide. */
+function isFromMsuite(secret, timestamp = "", rawBody, signature = "") {
+	if (!/^\d+$/.test(timestamp) || Math.abs(Date.now() - Number(timestamp)) > MAX_WEBHOOK_AGE_MS) return false;
+	const expected = Buffer.from(createHmac("sha256", secret).update(`${timestamp}.`).update(rawBody).digest("hex"));
+	const given = Buffer.from(signature);
+	return given.length === expected.length && timingSafeEqual(given, expected);
+}
+
+/** Keep a webhook message for the page. */
+async function takeWebhook(config, request) {
+	const rawBody = await readBytes(request, MAX_BODY_BYTES);
+	const { "x-msuite-timestamp": timestamp, "x-msuite-signature": signature } = request.headers;
+	if (!rawBody || !isFromMsuite(config.webhookSecret, timestamp, rawBody, signature)) {
+		return refusal(401, "BAD_SIGNATURE", "The signature is wrong or the message is old.");
+	}
+	config.webhooks.unshift({ ...parseObject(rawBody), received_at: new Date().toISOString() });
+	config.webhooks.length = Math.min(config.webhooks.length, WEBHOOKS_KEPT);
+	return { status: 200, body: { success: true } };
+}
+
+/** What the page may know. Never the key or a secret. */
+function describe(config) {
+	return {
+		configured: true,
+		site: config.siteUrl.host,
+		is_real: config.siteUrl.protocol === "https:", // plain http is a site on this computer
+		from_number: config.fromNumber,
+		phones: [...config.allowedPhones],
+		can_ask_ai: Boolean(config.assistant),
+		has_webhook: Boolean(config.webhookSecret),
+	};
+}
+
+/** Answer a request of the page itself. */
+async function answerPage(config, request, url) {
+	const route = `${request.method} ${url.pathname.slice("/api/calls/".length)}`;
+	if (route === "GET config") return { status: 200, body: config ? describe(config) : { configured: false } };
+	const nothing = refusal(404, "NOT_FOUND", "There is nothing here.");
+	if (!config) return nothing;
+	if (route === "GET webhooks") return { status: 200, body: { webhooks: config.webhooks } };
+	if (route === "GET get") return askSite(config, "GET", `get_call?${url.searchParams}`);
+	if (route === "GET recording") return askSite(config, "GET", `get_recording_url?${url.searchParams}`);
+	if (!["POST start", "POST cancel"].includes(route)) return nothing;
+	if (!isJson(request)) return refusal(403, "FORBIDDEN", "Send JSON.");
+	const fields = parseObject(await readBytes(request, MAX_BODY_BYTES));
+	if (!fields) return refusal(400, "BAD_REQUEST", "Send a JSON object.");
+	return route === "POST start" ? startCall(config, fields) : askSite(config, "POST", "cancel_call", { call: fields.call });
+}
+
+/**
+ * Answer a request under /api/calls/.
+ *
+ * @param {object|null} config Settings from `readCallConfig`.
+ * @param {http.IncomingMessage} request The request.
+ * @returns {Promise<{status: number, body: object}>} The answer.
+ */
+export async function handleCalls(config, request) {
+	const url = new URL(request.url, "http://localhost");
+	const isWebhook = request.method === "POST" && url.pathname === "/api/calls/webhook";
+	if (isWebhook && config?.webhookSecret) return takeWebhook(config, request);
+	if (isWebhook) return refusal(404, "NOT_FOUND", "There is nothing here.");
+	if (!isFromOurPage(request)) return refusal(403, "FORBIDDEN", "Only the lab's own page, on this computer, may ask.");
+	return answerPage(config, request, url);
+}

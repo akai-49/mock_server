@@ -3,6 +3,7 @@ import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { HERE, handleOtp, practiceConfig, readConfig } from "./otp_login_check/server.js";
+import { handleCalls, readCallConfig } from "./calling_check/server.js";
 import { dispatchApiRoute } from "./routes.js";
 import { dispatchWebhookRoute, MAX_BODY_BYTES as WEBHOOK_MAX_BODY_BYTES } from "./webhook.js";
 
@@ -188,12 +189,14 @@ export async function handleRequest(req, res) {
 }
 
 /**
- * Create the local lab: every tool, and the OTP codes routes. A hosted copy answers those with practice codes only.
+ * Create the local lab: every tool, the OTP codes routes and the calling routes. A hosted copy answers OTP codes with
+ * practice codes only, and has no calling routes.
  *
  * @param {object} otpConfig Settings from `otpSettings`.
+ * @param {object|null} [callConfig] Settings from `readCallConfig`. Without them, the Calls page says how to set it up.
  * @returns {http.Server} Server that is not listening yet.
  */
-export function createLabServer(otpConfig) {
+export function createLabServer(otpConfig, callConfig = null) {
 	return http.createServer(async (req, res) => {
 		try {
 			if (req.url.startsWith("/api/otp/")) {
@@ -202,8 +205,14 @@ export function createLabServer(otpConfig) {
 				sendJson(res, status, body);
 				return;
 			}
-			// a page in a frame of another site could trick a person into sending a code
-			if (/^\/otp\.html(\?|$)/i.test(req.url)) res.setHeader("X-Frame-Options", "DENY");
+			if (req.url.startsWith("/api/calls/")) {
+				const { status, body } = await handleCalls(callConfig, req);
+				res.setHeader("Cache-Control", "no-store");
+				sendJson(res, status, body);
+				return;
+			}
+			// a page in a frame of another site could trick a person into sending a code or starting a call
+			if (/^\/(otp|calls)\.html(\?|$)/i.test(req.url)) res.setHeader("X-Frame-Options", "DENY");
 			await handleRequest(req, res);
 		} catch {
 			// for example a Host header that is not a host: refuse it, and keep the lab running
@@ -231,18 +240,21 @@ export async function otpSettings(args, env) {
 /** Start the lab from the command line. */
 async function main() {
 	const { config, port, host } = await otpSettings(process.argv.slice(2), process.env);
-	const server = createLabServer(config);
+	const callConfig = readCallConfig(process.env);
+	const server = createLabServer(config, callConfig);
 	server.on("error", (err) => {
 		console.error(err.code === "EADDRINUSE" ? `Port ${port} is in use.` : err.message);
 		process.exit(1);
 	});
-	server.listen({ port, host }, () => {
+	// with an API key in the lab, nobody else on the network may reach it
+	server.listen({ port, host: callConfig ? HERE : host }, () => {
 		console.log(`MSuite Test Lab: http://localhost:${port}`);
 		console.log(
 			config.mode === "real"
 				? `OTP codes: real messages, through ${config.authUrl.host}, to ${config.allowedPhones.size} allowed number(s).`
 				: "OTP codes: practice. Nothing is sent. For real codes: npm run otp",
 		);
+		if (callConfig) console.log(`Calls: through ${callConfig.siteUrl.host}, to ${callConfig.allowedPhones.size} allowed number(s).`);
 	});
 }
 

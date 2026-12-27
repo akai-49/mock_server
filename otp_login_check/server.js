@@ -17,7 +17,7 @@ const MAX_BODY_BYTES = 4096;
 export const METHODS = { "/api/otp/send": "send_code", "/api/otp/verify": "verify_code" };
 
 /** Whether a host name can only mean this computer. */
-function isLocal(hostname) {
+export function isLocal(hostname) {
   return hostname === "localhost" || hostname === HERE || hostname.endsWith(".localhost");
 }
 
@@ -114,7 +114,7 @@ export async function askAuth(config, method, fields, post = postToAuth) {
  * Whether a request comes from our own page: not from another website open in the same browser, and not through a
  * tunnel that makes the lab public to receive webhooks.
  */
-function isFromOurPage({ headers }) {
+export function isFromOurPage({ headers }) {
   const host = headers.host ?? "";
   const url = URL.canParse(`http://${host}`) ? new URL(`http://${host}`) : null;
   return (
@@ -125,21 +125,25 @@ function isFromOurPage({ headers }) {
 }
 
 /** Whether a request says that it carries JSON. Another website can't say so without our permission. */
-function isJson({ headers }) {
+export function isJson({ headers }) {
   return (headers["content-type"] ?? "").split(";")[0].trim() === "application/json";
 }
 
-/** The JSON object a request carries, or null if it is too big or isn't one. */
-async function readObject(request) {
+/** The bytes a request carries, or null if there are more than `limit`. */
+export async function readBytes(request, limit) {
   const parts = [];
   let size = 0;
   for await (const part of request) {
     size += part.length;
-    if (size <= MAX_BODY_BYTES) parts.push(part); // read to the end, so the refusal can be delivered
+    if (size <= limit) parts.push(part); // read to the end, so the refusal can be delivered
   }
-  if (size > MAX_BODY_BYTES) return null;
+  return size > limit ? null : Buffer.concat(parts);
+}
+
+/** The JSON object in these bytes, or null if they are null or hold something else. */
+export function parseObject(bytes) {
   try {
-    const value = JSON.parse(Buffer.concat(parts).toString("utf8"));
+    const value = JSON.parse(bytes.toString("utf8"));
     return value && typeof value === "object" && !Array.isArray(value) ? value : null;
   } catch {
     return null;
@@ -150,7 +154,7 @@ async function readObject(request) {
 async function passToAuth(config, method, request) {
   // the number is checked here, not by auth: auth reads some characters as spacing that we don't, which could get
   // round the list
-  const { fields, refused } = readFields(method, await readObject(request));
+  const { fields, refused } = readFields(method, parseObject(await readBytes(request, MAX_BODY_BYTES)));
   if (refused) return refused;
   if (config.allowedPhones && !config.allowedPhones.has(fields.phone)) {
     return refusal(403, "PHONE_NOT_ALLOWED", "Add this number to ALLOWED_PHONES in .env, then restart.");
