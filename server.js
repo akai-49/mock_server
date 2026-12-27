@@ -190,7 +190,7 @@ export async function handleRequest(req, res) {
 
 /**
  * Create the local lab: every tool, the OTP codes routes and the calling routes. A hosted copy answers OTP codes with
- * practice codes only, and has no calling routes.
+ * practice codes only. Its calling routes are in calling_check/hosted.js.
  *
  * @param {object} otpConfig Settings from `otpSettings`.
  * @param {object|null} [callConfig] Settings from `readCallConfig`. Without them, the Calls page says how to set it up.

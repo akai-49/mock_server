@@ -10,7 +10,7 @@ workspace. This folder has the server side. The page is `public/calls.html`.
 | Site | On this computer | A deployed site, `https://` |
 | Voice backend | `voice-backend-stub.js` | The deployed one |
 
-The page works on your own computer only. A hosted copy of the lab shows how to set it up, and has no calling routes.
+The page works on your own computer, and on Vercel behind a password. The Cloudflare copy has no calling routes.
 
 ## Practice
 
@@ -50,6 +50,33 @@ In a browser call you hear yourself. The stand-in makes no recording and does no
 2. Put its address, key, number and assistant in `calling_check/.env`. **Replace `ALLOWED_PHONES`** with your own phones.
 3. Run `npm run calls` only, without the stand-in.
 
+## On Vercel
+
+**These calls are real too.** The page is public, so it shows and does nothing until a person types its password.
+`hosted.js` answers there.
+
+1. In Vercel, open **Settings > Environment Variables**. Add these for **Production** only: `CALL_SITE_URL`,
+   `CALL_API_KEY`, `CALL_API_SECRET`, `CALL_FROM_NUMBER`, `CALL_ASSISTANT`, `ALLOWED_PHONES` and `CALL_PAGE_PASSWORD`.
+2. Redeploy. Vercel gives new settings to new deployments only.
+3. Open `/calls.html` and type the password. If a setting is missing or wrong, the page names it.
+
+`CALL_SITE_URL` must start with `https://`. For a site on your computer, use a tunnel with a fixed address, and let only
+this application through. **Check the API key in the tunnel, not only the path:** Frappe runs a `cmd` parameter on every
+path, so with a path rule alone anyone could log in. The rule for ngrok, in the tunnel's `traffic_policy`:
+
+```yaml
+on_http_request:
+  - expressions:
+      - "!req.url.path.startsWith('/api/method/ai_calling.ai_calling.api_v1.') || !hasReqHeader('Authorization') || getReqHeader('Authorization')[0] != 'token <key>:<secret>'"
+    actions:
+      - type: deny
+        config:
+          status_code: 404
+```
+
+To turn calls off, remove `CALL_PAGE_PASSWORD` and redeploy, or stop the tunnel. Webhook messages of a hosted copy go to
+the **Receive** page.
+
 ## Settings
 
 | Setting | Meaning |
@@ -59,7 +86,11 @@ In a browser call you hear yourself. The stand-in makes no recording and does no
 | `CALL_FROM_NUMBER` | The number that is shared with this user |
 | `CALL_ASSISTANT` | ID of the assistant. Empty: staff calls only |
 | `ALLOWED_PHONES` | The only numbers that can be called, separated by commas. Empty: none |
-| `CALL_WEBHOOK_SECRET` | Signing secret of the webhook. Empty: the lab takes no webhook |
+| `CALL_PAGE_PASSWORD` | Vercel only: the page's password, at least 16 characters. Use a random one |
+| `CALL_STAFF_ID` | The staff member's ID in a staff call. Default `test-lab` |
+| `CALL_SITE_TIMEOUT_SECONDS` | How long the lab waits for the site, 1 to 55. Default 40 |
+| `CALL_READ_EVERY_SECONDS` | How often the page reads the call, 1 to 60. Default 3 |
+| `CALL_WEBHOOK_SECRET` | Signing secret of the webhook. Empty: the lab takes no webhook. Not used on Vercel |
 | `VOICE_STUB_PORT`, `PROVIDER_KEY`, `PROVIDER_SECRET` | For the stand-in only |
 
 Restart the lab after you change `.env`. Git ignores it.
@@ -68,4 +99,4 @@ Restart the lab after you change `.env`. Git ignores it.
 
 MSuite sends webhooks to a public `https://` address only, so a lab on your computer needs a tunnel. The path is
 `/api/calls/webhook`. The lab checks the signature and the time, and shows the message on the page. Every other calling
-route refuses a request that comes through a tunnel. Without a webhook, the page reads the call every 3 seconds.
+route refuses a request that comes through a tunnel. Without a webhook, the page reads the call every few seconds.

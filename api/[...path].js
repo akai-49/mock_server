@@ -1,9 +1,10 @@
+import { answerHostedCalls } from "../calling_check/hosted.js";
 import { answerHosted } from "../otp_login_check/hosted.js";
 import { dispatchApiRoute } from "../routes.js";
 import { dispatchWebhookRoute, MAX_BODY_BYTES as WEBHOOK_MAX_BODY_BYTES } from "../webhook.js";
 
 export const config = {
-	maxDuration: 15,
+	maxDuration: 60, // more than MAX_SITE_TIMEOUT_SECONDS in calling_check/server.js
 };
 
 /**
@@ -120,6 +121,7 @@ export default async function handler(req, res) {
 		clientIp,
 		userAgent,
 		answerOtp: (request) => answerHosted(request, process.env),
+		answerCalls: (request) => answerHostedCalls({ ...request, headers: req.headers }, process.env),
 		// Only the Audience scenarios token; webhook routes keep their defaults.
 		env: {
 				META_CAPI_ACCESS_TOKEN: process.env.META_CAPI_ACCESS_TOKEN,
@@ -136,6 +138,7 @@ export default async function handler(req, res) {
 		return res.end(JSON.stringify({ ok: false, error: "API route not found" }));
 	}
 
+	if (pathname.startsWith("/api/calls/")) res.setHeader("Cache-Control", "no-store");
 	res.statusCode = result.status;
 	res.setHeader("Content-Type", "application/json");
 	if (typeof res.json === "function") {

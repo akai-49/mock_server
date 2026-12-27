@@ -5,6 +5,7 @@
 		{ "src": "api/[...path].js", "use": "@vercel/node" }
 	],
 	"routes": [
+		{ "src": "/(otp|calls)\\.html", "headers": { "X-Frame-Options": "DENY" }, "continue": true },
 		{ "src": "/api/(.*)", "dest": "/api/[...path].js" },
 		{ "src": "/hook/(.*)", "dest": "/api/[...path].js" },
 		{ "src": "/(.*)", "dest": "/public/$1" }

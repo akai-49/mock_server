@@ -2,7 +2,7 @@
  * The server side of the Calls page. It uses the AI Calling API as an outside application does: the browser talks to
  * this server, and only this server calls the MSuite site, with its API key.
  *
- * It answers this computer only, and calls only the numbers in ALLOWED_PHONES. The webhook route is the exception: it
+ * `handleCalls` answers this computer only (hosted.js is for Vercel), and calls only the numbers in ALLOWED_PHONES. The webhook route is the exception: it
  * also answers through a tunnel, and accepts signed messages only.
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
@@ -12,32 +12,45 @@ import { cleanPhone, isE164 } from "../otp_login_check/practice.js";
 import { HERE, isFromOurPage, isJson, isLocal, parseObject, readBytes, readPhones } from "../otp_login_check/server.js";
 
 const API = "/api/method/ai_calling.ai_calling.api_v1.";
-const SITE_TIMEOUT_MS = 40_000; // a staff call passes the site, the provider and the voice backend
+const SITE_TIMEOUT_SECONDS = 40; // a staff call passes the site, the provider and the voice backend
+const MAX_SITE_TIMEOUT_SECONDS = 55; // less than maxDuration in api/[...path].js
+const READ_EVERY_SECONDS = 3;
+const MAX_READ_EVERY_SECONDS = 60;
 const MAX_BODY_BYTES = 64 * 1024; // 30 questions with their descriptions
 const MAX_WEBHOOK_AGE_MS = 5 * 60_000;
 const WEBHOOKS_KEPT = 50;
-const STAFF_ID = "test-lab"; // the staff member's ID in this application
+const STAFF_ID = "test-lab"; // the staff member's ID in this application, if CALL_STAFF_ID is not set
 const START_FIELDS = ["mode", "phone", "name", "external_ref", "idempotency_key"];
 
 /** An answer in the shape of the API's own errors. */
-function refusal(status, code, detail) {
+export function refusal(status, code, detail) {
 	return { status, body: { accepted: false, code, detail } };
 }
+
+/** The answer to a route that is not there. */
+export const NOTHING = refusal(404, "NOT_FOUND", "There is nothing here.");
 
 /**
  * Read the settings.
  *
- * @param {Record<string, string | undefined>} env Environment, from calling_check/.env.
+ * @param {Record<string, string | undefined>} env Environment.
+ * @param {string} [place] Where a person changes the settings, for the messages.
  * @returns {object|null} The settings; null when CALL_SITE_URL is not set, which means that the page is not in use.
  * @throws {Error} Names the setting that is missing or wrong.
  */
-export function readCallConfig(env) {
+export function readCallConfig(env, place = "calling_check/.env") {
 	const address = (env.CALL_SITE_URL ?? "").trim();
 	if (!address) return null;
 	/** A setting that must have a value. */
 	const required = (name) => {
 		const value = (env[name] ?? "").trim();
-		if (!value) throw new Error(`Set ${name} in calling_check/.env.`);
+		if (!value) throw new Error(`Set ${name} in ${place}.`);
+		return value;
+	};
+	/** A whole number of seconds, from 1 to `most`. */
+	const seconds = (name, normal, most) => {
+		const value = Number((env[name] ?? "").trim() || normal);
+		if (!Number.isInteger(value) || value < 1 || value > most) throw new Error(`${name} must be a whole number from 1 to ${most}.`);
 		return value;
 	};
 	const siteUrl = URL.canParse(address) ? new URL(address) : null;
@@ -59,7 +72,10 @@ export function readCallConfig(env) {
 		assistant: (env.CALL_ASSISTANT ?? "").trim(),
 		allowedPhones,
 		webhookSecret: (env.CALL_WEBHOOK_SECRET ?? "").trim(),
-		timeoutMs: SITE_TIMEOUT_MS,
+		staffId: (env.CALL_STAFF_ID ?? "").trim() || STAFF_ID,
+		timeoutMs: 1000 * seconds("CALL_SITE_TIMEOUT_SECONDS", SITE_TIMEOUT_SECONDS, MAX_SITE_TIMEOUT_SECONDS),
+		readEverySeconds: seconds("CALL_READ_EVERY_SECONDS", READ_EVERY_SECONDS, MAX_READ_EVERY_SECONDS),
+		place,
 		webhooks: [],
 	};
 }
@@ -123,9 +139,9 @@ function startCall(config, fields) {
 	const isAllowed = (phone) => typeof phone === "string" && config.allowedPhones.has(phone);
 	const { mode, phone, agent_phone: agentPhone, questions } = fields;
 	if (!isAllowed(phone) || (mode === "staff_phone" && !isAllowed(agentPhone))) {
-		return refusal(403, "PHONE_NOT_ALLOWED", "Add this number to ALLOWED_PHONES in calling_check/.env, then restart the lab.");
+		return refusal(403, "PHONE_NOT_ALLOWED", `Add this number to ALLOWED_PHONES in ${config.place}, then restart or redeploy the lab.`);
 	}
-	const byMode = mode === "ai" ? { assistant: config.assistant, questions } : { agent_ref: STAFF_ID };
+	const byMode = mode === "ai" ? { assistant: config.assistant, questions } : { agent_ref: config.staffId };
 	if (mode === "staff_phone") byMode.agent_phone = agentPhone;
 	const common = Object.fromEntries(START_FIELDS.map((name) => [name, fields[name]]));
 	return askSite(config, "POST", "start_call", { ...common, from_number: config.fromNumber, ...byMode });
@@ -161,27 +177,33 @@ function describe(config) {
 		phones: [...config.allowedPhones],
 		can_ask_ai: Boolean(config.assistant),
 		has_webhook: Boolean(config.webhookSecret),
+		read_every_seconds: config.readEverySeconds,
+		settings_in: config.place,
 	};
 }
 
-/** Answer a request of the page itself. */
-async function answerPage(config, request, url) {
-	const route = `${request.method} ${url.pathname.slice("/api/calls/".length)}`;
-	if (route === "GET config") return { status: 200, body: config ? describe(config) : { configured: false } };
-	const nothing = refusal(404, "NOT_FOUND", "There is nothing here.");
-	if (!config) return nothing;
+/**
+ * Answer a request of the page itself. The caller has checked that the page may ask.
+ *
+ * @param {object} config Settings from `readCallConfig`.
+ * @param {{route: string, query: URLSearchParams, headers: object, readFields: () => Promise<object|null>}} request
+ *   `route` is the method and the path after /api/calls/, such as "POST start".
+ * @returns {Promise<{status: number, body: object}>} The answer.
+ */
+export async function answerRoute(config, { route, query, headers, readFields }) {
+	if (route === "GET config") return { status: 200, body: describe(config) };
 	if (route === "GET webhooks") return { status: 200, body: { webhooks: config.webhooks } };
-	if (route === "GET get") return askSite(config, "GET", `get_call?${url.searchParams}`);
-	if (route === "GET recording") return askSite(config, "GET", `get_recording_url?${url.searchParams}`);
-	if (!["POST start", "POST cancel"].includes(route)) return nothing;
-	if (!isJson(request)) return refusal(403, "FORBIDDEN", "Send JSON.");
-	const fields = parseObject(await readBytes(request, MAX_BODY_BYTES));
-	if (!fields) return refusal(400, "BAD_REQUEST", "Send a JSON object.");
+	if (route === "GET get") return askSite(config, "GET", `get_call?${query}`);
+	if (route === "GET recording") return askSite(config, "GET", `get_recording_url?${query}`);
+	if (!["POST start", "POST cancel"].includes(route)) return NOTHING;
+	if (!isJson({ headers })) return refusal(403, "FORBIDDEN", "Send JSON.");
+	const fields = await readFields();
+	if (!fields || typeof fields !== "object" || Array.isArray(fields)) return refusal(400, "BAD_REQUEST", "Send a JSON object.");
 	return route === "POST start" ? startCall(config, fields) : askSite(config, "POST", "cancel_call", { call: fields.call });
 }
 
 /**
- * Answer a request under /api/calls/.
+ * Answer a request under /api/calls/ of the local lab.
  *
  * @param {object|null} config Settings from `readCallConfig`.
  * @param {http.IncomingMessage} request The request.
@@ -191,7 +213,10 @@ export async function handleCalls(config, request) {
 	const url = new URL(request.url, "http://localhost");
 	const isWebhook = request.method === "POST" && url.pathname === "/api/calls/webhook";
 	if (isWebhook && config?.webhookSecret) return takeWebhook(config, request);
-	if (isWebhook) return refusal(404, "NOT_FOUND", "There is nothing here.");
+	if (isWebhook) return NOTHING;
 	if (!isFromOurPage(request)) return refusal(403, "FORBIDDEN", "Only the lab's own page, on this computer, may ask.");
-	return answerPage(config, request, url);
+	const route = `${request.method} ${url.pathname.slice("/api/calls/".length)}`;
+	if (!config) return route === "GET config" ? { status: 200, body: { configured: false } } : NOTHING;
+	const readFields = async () => parseObject(await readBytes(request, MAX_BODY_BYTES));
+	return answerRoute(config, { route, query: url.searchParams, headers: request.headers, readFields });
 }

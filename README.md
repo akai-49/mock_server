@@ -21,7 +21,7 @@ browser keeps your choice.
 | Webhooks | Receive | `/#receive` | Capture requests at your own URL, check signatures and find duplicates |
 | Webhooks | Send | `/#send` | Send signed requests to an MSuite inbound URL |
 | Webhooks | Mentions | `/#mentions` | See who tagged you, from the captured requests |
-| Calling | Calls | `/calls.html` | Call a person through the AI Calling API, as an outside application does. Practice calls ring no phone. Works on your own computer only. See [calling_check](calling_check/README.md) |
+| Calling | Calls | `/calls.html` | Call a person through the AI Calling API, as an outside application does. Practice calls ring no phone. Works on your own computer, and on Vercel with a password. See [calling_check](calling_check/README.md) |
 | Sign-in | OTP codes | `/otp.html` | Sign in with a one-time code from the `auth` app. Practice codes need nothing. Real codes work on your own computer, and on Vercel with a password or for everyone within limits. See [otp_login_check](otp_login_check/README.md) |
 
 On the Meta and Webhooks pages, the strip at the top says if the page sends something out. Amber: it does. Pale: it does

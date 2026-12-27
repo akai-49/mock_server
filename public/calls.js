@@ -6,8 +6,8 @@ import { closeMicrophone, connectSound, openMicrophone } from "./call-sound.js";
 import { initShell } from "./shell.js";
 
 const $ = (id) => document.getElementById(id);
-const READ_EVERY_MS = 3000;
 const SAVED_KEY = "lab-call"; // the request of the open call: a reload must not lose its key
+const PASSWORD_KEY = "lab-calls-password"; // of a hosted copy, for this tab only
 const KEY_LENGTH = 60;
 const FINAL = ["Completed", "No Answer", "Busy", "Failed", "Do Not Call", "Cancelled"];
 const HINTS = {
@@ -21,6 +21,7 @@ let current = null;
 let isBusy = false;
 let hangUpSound = null;
 let webhooksSeen = 0;
+let nextRead = 0;
 /** What the server says about its settings. */
 let lab = {};
 
@@ -58,23 +59,39 @@ function showIfEmpty() {
 }
 
 /**
- * Ask the lab's server.
+ * Ask the lab's server. A hosted copy needs the page's password: when it is refused, the page asks for it again.
  *
  * @param {string} path Route under /api/calls/, with its query.
  * @param {object} [fields] JSON body. With it, the request is a POST.
  * @returns {Promise<{status: number, body: object}>} The answer; code LAB_STOPPED when there is none.
  */
 async function ask(path, fields) {
+	const password = sessionStorage.getItem(PASSWORD_KEY);
 	try {
-		const response = await fetch(`/api/calls/${path}`, fields && {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify(fields),
+		const response = await fetch(`/api/calls/${path}`, {
+			method: fields ? "POST" : "GET",
+			headers: {
+				...(fields && { "content-type": "application/json" }),
+				...(password && { "x-lab-password": encodeURIComponent(password) }), // a header takes plain letters only
+			},
+			body: fields && JSON.stringify(fields),
 		});
-		return { status: response.status, body: await response.json() };
+		const body = await response.json();
+		if (body.code === "PASSWORD_WRONG") showLock(body.detail);
+		return { status: response.status, body };
 	} catch {
 		return { status: 0, body: { code: "LAB_STOPPED", detail: "The lab isn't answering. Is it still running?" } };
 	}
+}
+
+/** Ask for the password of a hosted copy. `problem` says why the last one was refused. */
+function showLock(problem = "") {
+	sessionStorage.removeItem(PASSWORD_KEY);
+	$("calls").hidden = true;
+	$("locked").hidden = false;
+	$("password-error").textContent = problem;
+	$("password").setAttribute("aria-invalid", String(Boolean(problem)));
+	$("password").focus();
 }
 
 /** The typed questions, each with a key made from its text. The number keeps the keys different. */
@@ -148,7 +165,9 @@ async function readWebhooks() {
 async function follow() {
 	if (current && !isDone(current)) await readCall();
 	if (lab.has_webhook) await readWebhooks();
-	setTimeout(follow, READ_EVERY_MS);
+	if ($("calls").hidden) return; // the password was refused: reading goes on after the next one
+	clearTimeout(nextRead); // never two at a time
+	nextRead = setTimeout(follow, 1000 * lab.read_every_seconds);
 }
 
 /** Forget the call and show the form. */
@@ -270,15 +289,19 @@ function showFields() {
 
 /** Read the settings, draw the page, and pick up a call that was open before a reload. */
 async function start() {
-	initShell("calls");
 	lab = (await ask("config")).body;
+	if (lab.code === "PASSWORD_WRONG") return;
+	if (lab.needs_password) return showLock();
+	$("locked").hidden = true;
 	$("calls").hidden = !lab.configured;
 	$("unavailable").hidden = Boolean(lab.configured);
+	$("problem").hidden = !lab.problem;
+	$("problem").textContent = lab.problem ?? "";
 	if (!lab.configured) return;
 	$("mode-note").textContent = `Calls go through ${lab.site}, from ${lab.from_number}.${lab.is_real ? " These are real calls: phones ring, and each call costs money." : ""}`;
-	for (const id of ["phone", "agent-phone"]) $(id).append(...lab.phones.map((phone) => new Option(phone, phone)));
+	for (const id of ["phone", "agent-phone"]) $(id).replaceChildren(...lab.phones.map((phone) => new Option(phone, phone)));
 	$("agent-phone").selectedIndex = lab.phones.length - 1; // not the person who is called
-	if (!lab.phones.length) say("Add numbers to ALLOWED_PHONES in calling_check/.env, then restart the lab.", true);
+	if (!lab.phones.length) say(`Add numbers to ALLOWED_PHONES in ${lab.settings_in}, then restart or redeploy the lab.`, true);
 	$("call").disabled = !lab.phones.length;
 	if (!lab.can_ask_ai) {
 		document.querySelector("[value=ai]").disabled = true;
@@ -306,4 +329,13 @@ $("clear").addEventListener("click", () => {
 	$("replies").replaceChildren();
 	showIfEmpty();
 });
+$("unlock").addEventListener("submit", (event) => {
+	event.preventDefault();
+	const password = $("password").value.trim();
+	$("password").value = "";
+	if (!password) return showLock("Type the password.");
+	sessionStorage.setItem(PASSWORD_KEY, password);
+	start();
+});
+initShell("calls");
 start();
