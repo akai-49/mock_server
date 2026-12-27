@@ -1,38 +1,38 @@
 import assert from "node:assert/strict";
+import dns from "node:dns/promises";
 import http from "node:http";
 import https from "node:https";
+import { syncBuiltinESMExports } from "node:module";
 import { afterEach, mock, test } from "node:test";
 import vercel from "../api/[...path].js";
 import { dispatchApiRoute } from "../routes.js";
 
-const PASSWORD = "a-long-test-password-é";
 const PHONE = "+12025550103";
-const ENV = {
+const SETTINGS = {
 	CALL_SITE_URL: "https://client.example.com",
 	CALL_API_KEY: "test-key-abc",
 	CALL_API_SECRET: "test-secret-xyz",
 	CALL_FROM_NUMBER: "+12025550100",
 	CALL_ASSISTANT: "asst1",
 	ALLOWED_PHONES: `${PHONE},+12025550104`,
-	CALL_PAGE_PASSWORD: PASSWORD,
-	CALL_WEBHOOK_SECRET: "hook-secret",
+	CALL_STAFF_ID: "",
+	CALL_SITE_TIMEOUT_SECONDS: "",
+	CALL_READ_EVERY_SECONDS: "",
 };
 const START = { mode: "ai", phone: PHONE, external_ref: "APP-1", idempotency_key: "k1" };
-const ROUTES = [["GET", "config"], ["GET", "webhooks"], ["GET", "get?call=c1"], ["GET", "recording?call=c1"], ["POST", "start", START], ["POST", "cancel", { call: "c1" }]];
-const realEnv = { ...process.env };
+const ROUTES = [["GET", "webhooks"], ["GET", "get?call=c1"], ["GET", "recording?call=c1"], ["POST", "start", START], ["POST", "cancel", { call: "c1" }]];
 const open = [];
 
 afterEach(async () => {
 	mock.restoreAll();
-	process.env = { ...realEnv };
 	for (const server of open.splice(0)) {
 		server.closeAllConnections();
 		await new Promise((done) => server.close(done));
 	}
 });
 
-/** Put a fake site behind https, and give the function these settings. Returns the requests that the site gets. */
-async function setUp(env = {}, reply = '{"message":{"accepted":true,"call":"c1","status":"Queued"}}') {
+/** Put a fake site behind https, at a public address. Returns the requests that the site gets. */
+async function setUp({ reply = '{"message":{"accepted":true,"call":"c1","status":"Queued"}}', address = "93.184.216.34" } = {}) {
 	const seen = [];
 	const site = http.createServer(async (req, res) => {
 		let text = "";
@@ -43,142 +43,168 @@ async function setUp(env = {}, reply = '{"message":{"accepted":true,"call":"c1",
 	await new Promise((done) => site.listen(0, "127.0.0.1", done));
 	open.push(site);
 	const { port } = site.address();
+	mock.method(dns, "lookup", async () => [{ address, family: 4 }]);
+	syncBuiltinESMExports(); // webhook.js reads the named export
 	mock.method(https, "request", (options, done) => http.request({ ...options, host: "127.0.0.1", port }, done));
-	process.env = { ...realEnv, ...ENV, ...env };
 	return seen;
 }
 
 /** Ask the Vercel function, as its own page does. */
-async function ask(method, path, { body, password = PASSWORD, headers = {} } = {}) {
-	const sent = {};
+async function ask(method, path, { body, cookie, headers = {} } = {}) {
 	const answer = { headers: {} };
 	const response = {
 		setHeader: (name, value) => (answer.headers[name.toLowerCase()] = value),
 		json: (data) => Object.assign(answer, { status: response.statusCode, body: JSON.parse(JSON.stringify(data)) }),
 	};
-	if (password) sent["x-lab-password"] = encodeURIComponent(password);
-	if (body !== undefined) sent["content-type"] = "application/json";
-	await vercel({ method, url: `/api/calls/${path}`, headers: { host: "lab.example.com", ...sent, ...headers }, body }, response);
+	const sent = { host: "lab.example.com", ...(cookie && { cookie }), ...(body !== undefined && { "content-type": "application/json" }), ...headers };
+	await vercel({ method, url: `/api/calls/${path}`, headers: sent, body }, response);
 	return answer;
 }
 
-test("without the right password, no route works and nothing is shown", async () => {
+/** Save settings and return the answer, with the cookie as the browser sends it back. */
+async function save(changes = {}, cookie) {
+	const answer = await ask("POST", "settings", { body: { ...SETTINGS, ...changes }, cookie });
+	return { ...answer, cookie: answer.headers["set-cookie"]?.split(";")[0] };
+}
+
+test("without settings, the page is asked for them and nothing else works", async () => {
 	const seen = await setUp();
-	for (const [method, path, body] of ROUTES) {
-		for (const password of ["wrong", PASSWORD.toUpperCase(), `${PASSWORD}x`, " "]) {
-			const { status, body: said } = await ask(method, path, { body, password });
-			assert.deepEqual([status, said.code], [401, "PASSWORD_WRONG"], `${path} ${password}`);
-		}
+	for (const cookie of [undefined, "other=1", "__Secure-lab-calls=nonsense", "__Secure-lab-calls=", "__Secure-lab-calls=W10", "__Secure-lab-calls=eyJDQUxMX1NJVEVfVVJMIjoxfQ"]) {
+		assert.deepEqual((await ask("GET", "config", { cookie })).body, { configured: false, needs_settings: true }, cookie);
+		for (const [method, path, body] of ROUTES) assert.equal((await ask(method, path, { body, cookie })).status, 404, path);
 	}
-	for (const [method, path, body] of ROUTES.slice(1)) assert.equal((await ask(method, path, { body, password: "" })).status, 401, path);
-	const first = await ask("GET", "config", { password: "" });
-	assert.deepEqual([first.status, first.body], [200, { configured: true, needs_password: true }]);
-	assert.equal(first.headers["cache-control"], "no-store");
 	assert.equal(seen.length, 0);
 });
 
-test("a password header that is not valid text is refused, not a crash", async () => {
+test("the settings are kept in a cookie that no script can read", async () => {
 	await setUp();
-	assert.equal((await ask("GET", "get", { password: "", headers: { "x-lab-password": "%E0%A4%A" } })).status, 401);
-	assert.equal((await ask("GET", "get", { password: "", headers: { "x-lab-password": ["a", "b"] } })).status, 401);
+	const { status, body, headers } = await save();
+	assert.deepEqual([status, body.success], [200, true]);
+	const cookie = headers["set-cookie"];
+	for (const part of ["HttpOnly", "Secure", "SameSite=Strict", "Path=/api/calls/"]) assert.ok(cookie.includes(`; ${part}`), part);
+	assert.match(cookie, /; Max-Age=604800/);
+	assert.equal(headers["cache-control"], "no-store");
 });
 
-test("with the password, a call starts with the number and assistant of the settings", async () => {
+test("the page gets every setting back except the key and the secret", async () => {
+	await setUp();
+	const { cookie } = await save({ CALL_READ_EVERY_SECONDS: "7", CALL_STAFF_ID: "desk-1", extra: "x" });
+	const { body } = await ask("GET", "config", { cookie });
+	assert.deepEqual([body.configured, body.site, body.is_real, body.phones.length, body.read_every_seconds, body.has_webhook], [true, "client.example.com", true, 2, 7, false]);
+	const { CALL_API_KEY, CALL_API_SECRET, ...shown } = SETTINGS;
+	assert.deepEqual(body.settings, { ...shown, CALL_READ_EVERY_SECONDS: "7", CALL_STAFF_ID: "desk-1" });
+	for (const [method, path, fields] of [["GET", "config"], ...ROUTES]) {
+		const text = JSON.stringify(await ask(method, path, { body: fields, cookie }));
+		assert.ok(!text.includes(CALL_API_KEY) && !text.includes(CALL_API_SECRET), path);
+	}
+});
+
+test("a call starts with the number and assistant of the settings", async () => {
 	const seen = await setUp();
-	const { status, body } = await ask("POST", "start", { body: { ...START, from_number: "+12025550199", assistant: "other" } });
+	const { cookie } = await save();
+	const { status, body } = await ask("POST", "start", { cookie: `a=b; ${cookie}; c=d`, body: { ...START, from_number: "+12025550199", assistant: "other" } });
 	assert.deepEqual([status, body.call], [200, "c1"]);
 	const [request] = seen;
-	assert.equal(request.host, "client.example.com");
-	assert.equal(request.auth, "token test-key-abc:test-secret-xyz");
+	assert.deepEqual([request.host, request.auth], ["client.example.com", "token test-key-abc:test-secret-xyz"]);
 	assert.equal(request.url, "/api/method/ai_calling.ai_calling.api_v1.start_call");
 	assert.deepEqual([request.body.from_number, request.body.assistant, request.body.phone], ["+12025550100", "asst1", PHONE]);
 });
 
 test("reading, cancelling and the recording go to the API", async () => {
 	const seen = await setUp();
-	await ask("GET", "get?idempotency_key=k%201");
-	await ask("GET", "recording?call=c1");
-	await ask("POST", "cancel", { body: { call: "c1" } });
+	const { cookie } = await save();
+	await ask("GET", "get?idempotency_key=k%201", { cookie });
+	await ask("GET", "recording?call=c1", { cookie });
+	await ask("POST", "cancel", { body: { call: "c1" }, cookie });
 	assert.deepEqual(seen.map(({ method, url }) => `${method} ${url.split("api_v1.")[1]}`), ["GET get_call?idempotency_key=k+1", "GET get_recording_url?call=c1", "POST cancel_call"]);
 });
 
-test("a phone outside the list is refused before the site is asked", async () => {
+test("a phone outside the list, or a wrong body, is refused before the site is asked", async () => {
 	const seen = await setUp();
+	const { cookie } = await save();
 	for (const change of [{ phone: "+12025550999" }, { phone: "" }, { phone: [PHONE] }, { mode: "staff_phone", agent_phone: "+12025550999" }]) {
-		const { status, body } = await ask("POST", "start", { body: { ...START, ...change } });
+		const { status, body } = await ask("POST", "start", { body: { ...START, ...change }, cookie });
 		assert.deepEqual([status, body.code], [403, "PHONE_NOT_ALLOWED"]);
-		assert.match(body.detail, /in Vercel/);
+		assert.match(body.detail, /Phones that can be called/);
 	}
+	assert.equal((await ask("POST", "start", { body: START, cookie, headers: { "content-type": "text/plain" } })).status, 403);
+	for (const body of ["[1]", "nonsense", "null"]) assert.equal((await ask("POST", "start", { body, cookie })).status, 400, body);
 	assert.equal(seen.length, 0);
 });
 
-test("a body that is not a JSON object is refused", async () => {
-	const seen = await setUp();
-	assert.equal((await ask("POST", "start", { body: START, headers: { "content-type": "text/plain" } })).status, 403);
-	for (const body of ["[1]", "nonsense", "null"]) assert.equal((await ask("POST", "start", { body })).status, 400, body);
-	assert.equal((await ask("POST", "start", { body: "" })).body.code, "PHONE_NOT_ALLOWED");
-	assert.equal(seen.length, 0);
-});
-
-test("the settings that the page gets, and no secret in any answer", async () => {
-	await setUp({ CALL_READ_EVERY_SECONDS: "7", CALL_STAFF_ID: "desk-1" });
-	const { body } = await ask("GET", "config");
-	assert.deepEqual([body.site, body.is_real, body.from_number, body.phones.length, body.read_every_seconds, body.settings_in], ["client.example.com", true, "+12025550100", 2, 7, "Vercel"]);
-	assert.equal(body.has_webhook, false, "copies of the function share no memory");
-	for (const [method, path, fields] of ROUTES) {
-		const text = JSON.stringify(await ask(method, path, { body: fields }));
-		for (const secret of [ENV.CALL_API_KEY, ENV.CALL_API_SECRET, PASSWORD, ENV.CALL_WEBHOOK_SECRET]) assert.ok(!text.includes(secret), path);
-	}
-});
-
-test("the staff ID and the time limit come from the settings", async () => {
-	const seen = await setUp({ CALL_STAFF_ID: "desk-1" });
-	await ask("POST", "start", { body: { ...START, mode: "staff_browser" } });
-	assert.equal(seen[0].body.agent_ref, "desk-1");
-	mock.restoreAll();
-	await setUp({ CALL_SITE_TIMEOUT_SECONDS: "1" }, "");
-	const { status, body } = await ask("GET", "get?call=c1");
-	assert.deepEqual([status, body.code, body.detail], [502, "NO_ANSWER", "The site took too long."]);
-});
-
-test("a tunnel that is off gives a clear message", async () => {
-	await setUp({}, "<html>The endpoint is offline</html>");
-	const { status, body } = await ask("GET", "get?call=c1");
-	assert.deepEqual([status, body.code], [502, "NO_ANSWER"]);
-});
-
-test("a missing or wrong setting turns calls off and is named, without its value", async () => {
+test("a wrong setting is refused and named, and nothing is saved", async () => {
+	await setUp();
 	const cases = {
-		CALL_SITE_URL: ["", "http://client.example.com", "http://site.localhost:8001", "nonsense"],
-		CALL_API_KEY: [""],
-		CALL_API_SECRET: [" "],
+		CALL_SITE_URL: ["", "http://client.example.com", "http://site.localhost:8001", "nonsense", "https://u:p@example.com", "https://localhost", "https://10.0.0.1", 5],
+		CALL_API_KEY: ["", "a\r\nb", "é"],
+		CALL_API_SECRET: [" ", "a b"],
 		CALL_FROM_NUMBER: ["", "12345"],
 		ALLOWED_PHONES: ["", "nonsense"],
-		CALL_PAGE_PASSWORD: ["", "fifteen-chars-x"],
 		CALL_SITE_TIMEOUT_SECONDS: ["0", "56", "x"],
 		CALL_READ_EVERY_SECONDS: ["0", "61", "1.5"],
 	};
 	for (const [name, values] of Object.entries(cases)) {
 		for (const value of values) {
-			const seen = await setUp({ [name]: value });
-			const { status, body } = await ask("GET", "config", { password: "" });
-			assert.deepEqual([status, body.configured], [200, false], `${name}=${value}`);
-			assert.ok(body.problem.includes(name), `${name}=${value}: ${body.problem}`);
-			if (value.length > 3) assert.ok(!body.problem.includes(value), name);
-			assert.equal((await ask("POST", "start", { body: START })).status, 404);
-			assert.equal(seen.length, 0);
-			mock.restoreAll();
+			const { status, body, headers } = await save({ [name]: value });
+			assert.deepEqual([status, body.code, body.field], [400, "BAD_SETTING", name], `${name}=${value}`);
+			assert.doesNotMatch(body.detail, /[A-Z]_[A-Z]/, "the name on the form, not of the setting");
+			assert.equal(headers["set-cookie"], undefined);
 		}
 	}
+	const { body } = await save({ CALL_STAFF_ID: "x".repeat(4000) });
+	assert.equal(body.code, "BAD_SETTING", "a browser drops a cookie over 4 KB");
+	assert.equal((await ask("POST", "settings", { body: SETTINGS, headers: { "content-type": "text/plain" } })).status, 403);
+	for (const wrong of ["[1]", "nonsense", "null"]) assert.equal((await ask("POST", "settings", { body: wrong })).status, 400);
 });
 
-test("a copy with no settings only says that calls are not set up", async () => {
-	await setUp(Object.fromEntries(Object.keys(ENV).map((name) => [name, ""])));
-	assert.deepEqual((await ask("GET", "config", { password: "" })).body, { configured: false });
+test("a name that leads to a private address is refused, also after saving", async () => {
+	const seen = await setUp({ address: "10.0.0.5" });
+	const { status, body } = await save();
+	assert.deepEqual([status, body.field], [400, "CALL_SITE_URL"]);
+	mock.restoreAll();
+	await setUp();
+	const { cookie } = await save();
+	mock.restoreAll();
+	await setUp({ address: "169.254.169.254" });
+	assert.equal((await ask("GET", "get?call=c1", { cookie })).body.code, "NO_ANSWER");
+	assert.equal(seen.length, 0);
+});
+
+test("an edit keeps the key and secret, but only for the same site", async () => {
+	const seen = await setUp();
+	const first = await save();
+	const empty = { CALL_API_KEY: "", CALL_API_SECRET: "" };
+	const second = await save({ ...empty, CALL_ASSISTANT: "asst2" }, first.cookie);
+	await ask("POST", "start", { body: START, cookie: second.cookie });
+	assert.deepEqual([seen[0].auth, seen[0].body.assistant], ["token test-key-abc:test-secret-xyz", "asst2"]);
+	const other = await save({ ...empty, CALL_SITE_URL: "https://other.example.com" }, first.cookie);
+	assert.deepEqual([other.status, other.body.field], [400, "CALL_API_KEY"]);
+});
+
+test("forgetting deletes the cookie", async () => {
+	await setUp();
+	const { cookie } = await save();
+	const { status, headers } = await ask("POST", "forget", { body: {}, cookie });
+	assert.equal(status, 200);
+	assert.match(headers["set-cookie"], /^__Secure-lab-calls=;.*Max-Age=0/);
+});
+
+test("the staff ID and the time limit come from the settings, and a site that is off gives a clear message", async () => {
+	const seen = await setUp();
+	const { cookie } = await save({ CALL_STAFF_ID: "desk-1" });
+	await ask("POST", "start", { body: { ...START, mode: "staff_browser" }, cookie });
+	assert.equal(seen[0].body.agent_ref, "desk-1");
+	mock.restoreAll();
+	await setUp({ reply: "" });
+	const slow = await save({ CALL_SITE_TIMEOUT_SECONDS: "1" });
+	assert.equal((await ask("GET", "get?call=c1", { cookie: slow.cookie })).body.detail, "The site took too long.");
+	mock.restoreAll();
+	await setUp({ reply: "<html>The endpoint is offline</html>" });
+	assert.deepEqual((await ask("GET", "get?call=c1", { cookie })).status, 502);
 });
 
 test("the Cloudflare copy has no calling routes", async () => {
-	const { status, data } = await dispatchApiRoute({ method: "GET", pathname: "/api/calls/config", readBody: async () => ({}), env: ENV });
+	const { status, data } = await dispatchApiRoute({ method: "GET", pathname: "/api/calls/config", readBody: async () => ({}) });
 	assert.equal(status, 404);
-	assert.ok(!data.configured);
+	assert.ok(!data.needs_settings);
 });

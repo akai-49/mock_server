@@ -38,7 +38,7 @@ export const NOTHING = refusal(404, "NOT_FOUND", "There is nothing here.");
  * @returns {object|null} The settings; null when CALL_SITE_URL is not set, which means that the page is not in use.
  * @throws {Error} Names the setting that is missing or wrong.
  */
-export function readCallConfig(env, place = "calling_check/.env") {
+export function readCallConfig(env, place = "calling_check/.env, then restart the lab") {
 	const address = (env.CALL_SITE_URL ?? "").trim();
 	if (!address) return null;
 	/** A setting that must have a value. */
@@ -139,7 +139,7 @@ function startCall(config, fields) {
 	const isAllowed = (phone) => typeof phone === "string" && config.allowedPhones.has(phone);
 	const { mode, phone, agent_phone: agentPhone, questions } = fields;
 	if (!isAllowed(phone) || (mode === "staff_phone" && !isAllowed(agentPhone))) {
-		return refusal(403, "PHONE_NOT_ALLOWED", `Add this number to ALLOWED_PHONES in ${config.place}, then restart or redeploy the lab.`);
+		return refusal(403, "PHONE_NOT_ALLOWED", `Add this number to ALLOWED_PHONES in ${config.place}.`);
 	}
 	const byMode = mode === "ai" ? { assistant: config.assistant, questions } : { agent_ref: config.staffId };
 	if (mode === "staff_phone") byMode.agent_phone = agentPhone;

@@ -19,26 +19,47 @@
 <main id="main-content" tabindex="-1">
 <div id="unavailable" class="work" hidden>
 <header class="page-head"><h1 tabindex="-1">Calls aren't set up here</h1></header>
-<p id="problem" class="feedback" data-type="error" hidden></p>
-<p class="prose">To use calls on your own computer, follow <code>calling_check/README.md</code> in the <code>mock_server</code> folder, run <code>npm run calls</code>, and open the address that it prints. The same file says how to set up a copy on Vercel.</p>
+<p class="prose">To use calls on your own computer, follow <code>calling_check/README.md</code> in the <code>mock_server</code> folder, run <code>npm run calls</code>, and open the address that it prints.</p>
 </div>
 
-<div id="locked" class="otp work" hidden>
-<header class="page-head"><h1 tabindex="-1">Calls</h1><p class="lead">This page starts real calls, so it needs its password.</p></header>
-<form id="unlock" novalidate>
-<div class="field"><label for="password">Password of this page</label><input id="password" type="password" autocomplete="off" aria-describedby="password-error password-hint" /><p id="password-error" class="hint bad" role="alert"></p><p id="password-hint" class="hint">This browser tab keeps it until you close the tab.</p></div>
-<button id="open" class="primary">Open the page</button>
+<div id="settings" class="otp" hidden>
+<div class="work">
+<header class="page-head"><h1 tabindex="-1">Call settings</h1><p class="lead">Connect this page to an MSuite site. Then you can call from here.</p></header>
+<form id="settings-form" novalidate>
+<div class="field"><label for="CALL_SITE_URL">Site address</label><input id="CALL_SITE_URL" name="CALL_SITE_URL" type="url" autocomplete="off" aria-describedby="CALL_SITE_URL-hint" /><p id="CALL_SITE_URL-hint" class="hint">The public address of the MSuite site. It starts with https://.</p></div>
+<div class="fields">
+<div class="field"><label for="CALL_API_KEY">API key</label><input id="CALL_API_KEY" name="CALL_API_KEY" type="text" autocomplete="off" aria-describedby="CALL_API_KEY-hint" /><p id="CALL_API_KEY-hint" class="hint">Of the application's user on that site.</p></div>
+<div class="field"><label for="CALL_API_SECRET">API secret</label><input id="CALL_API_SECRET" name="CALL_API_SECRET" type="password" autocomplete="off" aria-describedby="CALL_API_SECRET-hint" /><p id="CALL_API_SECRET-hint" class="hint">The page never shows it again.</p></div>
+</div>
+<p id="keep-key" class="hint" hidden>Leave the key and the secret empty to keep the saved ones.</p>
+<div class="fields">
+<div class="field"><label for="CALL_FROM_NUMBER">Number that calls</label><input id="CALL_FROM_NUMBER" name="CALL_FROM_NUMBER" type="tel" autocomplete="off" aria-describedby="CALL_FROM_NUMBER-hint" /><p id="CALL_FROM_NUMBER-hint" class="hint">The MSuite number that is shared with this user. With + and country code.</p></div>
+<div class="field"><label for="CALL_ASSISTANT">Assistant ID</label><input id="CALL_ASSISTANT" name="CALL_ASSISTANT" type="text" autocomplete="off" aria-describedby="CALL_ASSISTANT-hint" /><p id="CALL_ASSISTANT-hint" class="hint">An active Outbound assistant. Empty: staff calls only.</p></div>
+</div>
+<div class="field"><label for="ALLOWED_PHONES">Phones that can be called</label><input id="ALLOWED_PHONES" name="ALLOWED_PHONES" type="text" autocomplete="off" aria-describedby="ALLOWED_PHONES-hint" /><p id="ALLOWED_PHONES-hint" class="hint">With + and country code. Put a comma between two numbers.</p></div>
+<details><summary>More settings</summary>
+<div class="fields">
+<div class="field"><label for="CALL_SITE_TIMEOUT_SECONDS">Wait for the site</label><input id="CALL_SITE_TIMEOUT_SECONDS" name="CALL_SITE_TIMEOUT_SECONDS" type="text" autocomplete="off" inputmode="numeric" aria-describedby="CALL_SITE_TIMEOUT_SECONDS-hint" /><p id="CALL_SITE_TIMEOUT_SECONDS-hint" class="hint">Seconds, 1 to 55. Empty: 40.</p></div>
+<div class="field"><label for="CALL_READ_EVERY_SECONDS">Read the call every</label><input id="CALL_READ_EVERY_SECONDS" name="CALL_READ_EVERY_SECONDS" type="text" autocomplete="off" inputmode="numeric" aria-describedby="CALL_READ_EVERY_SECONDS-hint" /><p id="CALL_READ_EVERY_SECONDS-hint" class="hint">Seconds, 1 to 60. Empty: 3.</p></div>
+</div>
+<div class="field"><label for="CALL_STAFF_ID">Staff ID</label><input id="CALL_STAFF_ID" name="CALL_STAFF_ID" type="text" autocomplete="off" aria-describedby="CALL_STAFF_ID-hint" /><p id="CALL_STAFF_ID-hint" class="hint">Names the staff member in a staff call. Empty: test-lab.</p></div>
+</details>
+<p class="hint">The settings stay in this browser for 7 days. Scripts can't read them, and the server doesn't keep them.</p>
+<p id="settings-news" class="feedback" role="alert"></p>
+<div class="actions"><button id="save-settings" class="primary">Save the settings</button><button id="keep-settings" type="button" hidden>Back to calls</button><button id="forget-settings" type="button" hidden>Forget the settings</button></div>
 </form>
+</div>
 </div>
 
 <div id="calls" class="otp two" hidden>
 <div class="work">
 <header class="page-head"><h1 tabindex="-1">Calls</h1><p class="lead">Call a person through MSuite, the way an outside application does.</p></header>
 <p id="mode-note" class="mode-note"></p>
+<div id="settings-bar" class="actions block-head" hidden><button id="change-settings" type="button">Change the settings</button></div>
 
 <form id="start" novalidate>
 <fieldset><legend>Who talks to the person</legend><div class="pick three"><label><input type="radio" name="mode" value="ai" checked /> AI assistant</label><label><input type="radio" name="mode" value="staff_phone" /> Staff, by phone</label><label><input type="radio" name="mode" value="staff_browser" /> Staff, in this browser</label></div><p id="mode-hint" class="hint"></p></fieldset>
-<div class="field"><label for="phone">Number to call</label><select id="phone" aria-describedby="phone-hint"></select><p id="phone-hint" class="hint">Only numbers in ALLOWED_PHONES can be called.</p></div>
+<div class="field"><label for="phone">Number to call</label><select id="phone" aria-describedby="phone-hint"></select><p id="phone-hint" class="hint">Only the allowed phones of the settings are here.</p></div>
 <div id="agent-field" class="field" hidden><label for="agent-phone">Staff member's phone, rings first</label><select id="agent-phone"></select></div>
 <div class="fields">
 <div class="field"><label for="name">Name of the person</label><input id="name" type="text" maxlength="140" autocomplete="off" /></div>
