@@ -46,7 +46,7 @@ In a browser call you hear yourself. The stand-in makes no recording and does no
 
 **These calls ring real phones and cost money.**
 
-1. On the deployed site, follow section 10 of `AI Calling API.md`: a user, a shared number and an assistant.
+1. On the deployed site, follow `AI Calling API - Staff Setup.md`: a user, a shared number and an assistant.
 2. Put its address, key, number and assistant in `calling_check/.env`. **Replace `ALLOWED_PHONES`** with your own phones.
 3. Run `npm run calls` only, without the stand-in.
 
