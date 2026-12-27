@@ -19,7 +19,16 @@
 <main id="main-content" tabindex="-1">
 <div id="unavailable" class="work" hidden>
 <header class="page-head"><h1 tabindex="-1">Calls aren't set up here</h1></header>
-<p class="prose">This page works on your own computer only. Follow <code>calling_check/README.md</code> in the <code>mock_server</code> folder, run <code>npm run calls</code>, and open the address that it prints.</p>
+<p id="problem" class="feedback" data-type="error" hidden></p>
+<p class="prose">To use calls on your own computer, follow <code>calling_check/README.md</code> in the <code>mock_server</code> folder, run <code>npm run calls</code>, and open the address that it prints. The same file says how to set up a copy on Vercel.</p>
+</div>
+
+<div id="locked" class="otp work" hidden>
+<header class="page-head"><h1 tabindex="-1">Calls</h1><p class="lead">This page starts real calls, so it needs its password.</p></header>
+<form id="unlock" novalidate>
+<div class="field"><label for="password">Password of this page</label><input id="password" type="password" autocomplete="off" aria-describedby="password-error password-hint" /><p id="password-error" class="hint bad" role="alert"></p><p id="password-hint" class="hint">This browser tab keeps it until you close the tab.</p></div>
+<button id="open" class="primary">Open the page</button>
+</form>
 </div>
 
 <div id="calls" class="otp two" hidden>
