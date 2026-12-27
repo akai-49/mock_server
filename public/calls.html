@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<!-- This page starts calls: only our own files may run. The sound of a browser call comes over a WebSocket. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' ws://127.0.0.1:* wss:; base-uri 'none'; form-action 'self'" />
+<meta name="robots" content="noindex" />
+<title>Calls | MSuite Test Lab</title>
+<script src="/theme.js"></script>
+<link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+<a class="skip" href="#main-content">Skip to the page</a>
+<div id="sidebar" class="sidebar"><p class="lab-name">MSuite Test Lab</p><nav id="nav" aria-label="Tools"></nav></div>
+<div id="backdrop" class="backdrop"></div>
+<div id="content" class="content">
+<div class="topbar"><button id="menu-button" type="button" class="menu-button" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><span id="page-name"></span></div>
+<main id="main-content" tabindex="-1">
+<div id="unavailable" class="work" hidden>
+<header class="page-head"><h1 tabindex="-1">Calls aren't set up here</h1></header>
+<p class="prose">This page works on your own computer only. Follow <code>calling_check/README.md</code> in the <code>mock_server</code> folder, run <code>npm run calls</code>, and open the address that it prints.</p>
+</div>
+
+<div id="calls" class="otp two" hidden>
+<div class="work">
+<header class="page-head"><h1 tabindex="-1">Calls</h1><p class="lead">Call a person through MSuite, the way an outside application does.</p></header>
+<p id="mode-note" class="mode-note"></p>
+
+<form id="start" novalidate>
+<fieldset><legend>Who talks to the person</legend><div class="pick three"><label><input type="radio" name="mode" value="ai" checked /> AI assistant</label><label><input type="radio" name="mode" value="staff_phone" /> Staff, by phone</label><label><input type="radio" name="mode" value="staff_browser" /> Staff, in this browser</label></div><p id="mode-hint" class="hint"></p></fieldset>
+<div class="field"><label for="phone">Number to call</label><select id="phone" aria-describedby="phone-hint"></select><p id="phone-hint" class="hint">Only numbers in ALLOWED_PHONES can be called.</p></div>
+<div id="agent-field" class="field" hidden><label for="agent-phone">Staff member's phone, rings first</label><select id="agent-phone"></select></div>
+<div class="fields">
+<div class="field"><label for="name">Name of the person</label><input id="name" type="text" maxlength="140" autocomplete="off" /></div>
+<div class="field"><label for="ref">Your record</label><input id="ref" type="text" maxlength="140" autocomplete="off" aria-describedby="ref-hint" /><p id="ref-hint" class="hint">You get it back with the call.</p></div>
+</div>
+<div id="questions-field" class="field"><label for="questions">Questions for the AI, one on each line</label><textarea id="questions" rows="4" aria-describedby="questions-hint"></textarea><p id="questions-hint" class="hint">Leave it empty to use the assistant's own questions.</p></div>
+<button id="call" class="primary">Call</button>
+</form>
+
+<section id="current" class="otp-done" aria-labelledby="current-title" hidden>
+<div class="block-head"><h2 id="current-title" tabindex="-1">Call</h2></div>
+<dl id="facts" class="facts"></dl>
+<div class="actions">
+<button id="cancel" type="button">Cancel the call</button>
+<button id="recording" type="button" hidden>Get the recording</button>
+<button id="again" type="button" class="primary" hidden>Send the same request again</button>
+<button id="fresh" type="button">New call</button>
+</div>
+<p id="recording-place" hidden><a id="recording-link" target="_blank" rel="noopener noreferrer">Play the recording</a></p>
+</section>
+<p id="news" class="feedback" role="status"></p>
+</div>
+
+<section class="back" aria-labelledby="back-title"><div class="follow">
+<div class="block-head"><h2 id="back-title">What came back</h2><button id="clear" type="button" hidden>Clear</button></div>
+<p id="no-replies" class="empty">Start a call. Each reply of the API shows here, and each change of the call.</p>
+<ol id="replies" aria-label="Replies, newest first"></ol>
+</div></section>
+</div>
+</main>
+</div>
+<script src="/calls.js" type="module"></script>
+</body>
+</html>

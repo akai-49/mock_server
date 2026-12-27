@@ -1,6 +1,6 @@
 # MSuite Test Lab
 
-One website to test the Meta Pixel, Meta audiences, webhooks and sign-in codes. It runs on your computer with Node.js, or hosted on Vercel or Cloudflare Workers. It has no build step.
+One website to test the Meta Pixel, Meta audiences, webhooks, AI calling and sign-in codes. It runs on your computer with Node.js, or hosted on Vercel or Cloudflare Workers. It has no build step.
 
 ## Pages
 
@@ -21,21 +21,23 @@ browser keeps your choice.
 | Webhooks | Receive | `/#receive` | Capture requests at your own URL, check signatures and find duplicates |
 | Webhooks | Send | `/#send` | Send signed requests to an MSuite inbound URL |
 | Webhooks | Mentions | `/#mentions` | See who tagged you, from the captured requests |
+| Calling | Calls | `/calls.html` | Call a person through the AI Calling API, as an outside application does. Practice calls ring no phone. Works on your own computer only. See [calling_check](calling_check/README.md) |
 | Sign-in | OTP codes | `/otp.html` | Sign in with a one-time code from the `auth` app. Practice codes need nothing. Real codes work on your own computer, and on Vercel with a password or for everyone within limits. See [otp_login_check](otp_login_check/README.md) |
 
 On the Meta and Webhooks pages, the strip at the top says if the page sends something out. Amber: it does. Pale: it does
-not. OTP codes has no strip: it shows a note while its codes are practice codes.
+not. OTP codes and Calls have no strip: a note says when codes are practice codes, and when calls are real.
 
 The typeface is Schibsted Grotesk, in `public/fonts` with its licence (SIL Open Font License). Nothing loads from
 another host, except a Meta Pixel that you add.
 
-OTP codes is a separate document, so that a pasted Meta Pixel never runs where a phone number and a code are typed.
+OTP codes and Calls are separate documents, so that a pasted Meta Pixel never runs where a phone number or a code is used.
 
 ## Run locally
 
 ```bash
 cd /Users/abhishek/Frappe/mock_server
 npm start          # http://localhost:4321, or set PORT. OTP codes are practice codes: nothing is sent.
+npm run calls      # http://localhost:4321, on this computer only, with the Calls page set up.
 npm run otp        # http://localhost:8012, on this computer only. OTP codes are real messages.
 ```
 

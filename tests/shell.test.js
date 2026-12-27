@@ -7,6 +7,7 @@ import { PAGES, pageFromHash } from "../public/shell.js";
 const read = (name) => fs.readFileSync(new URL(`../public/${name}`, import.meta.url), "utf8");
 const lab = read("index.html");
 const otp = read("otp.html");
+const calls = read("calls.html");
 
 test("the sidebar lists every feature once, in groups", () => {
 	assert.deepEqual(
@@ -21,6 +22,7 @@ test("the sidebar lists every feature once, in groups", () => {
 			"Webhooks/Receive",
 			"Webhooks/Send",
 			"Webhooks/Mentions",
+			"Calling/Calls",
 			"Sign-in/OTP codes",
 		],
 	);
@@ -52,20 +54,24 @@ test("every ID that a script reads is on its page", () => {
 		for (const id of reads(name)) assert.ok(lab.includes(`id="${id}"`) || elsewhere.has(id), `${name}: ${id}`);
 	}
 	const labOnly = new Set(["event-column", "workspace", "script-feedback", "strip"]);
-	for (const name of ["otp.js", "shell.js"]) {
-		for (const id of reads(name)) assert.ok(otp.includes(`id="${id}"`) || labOnly.has(id), `${name}: ${id}`);
+	for (const [html, script] of [[otp, "otp.js"], [calls, "calls.js"]]) {
+		for (const name of [script, "shell.js"]) {
+			for (const id of reads(name)) assert.ok(html.includes(`id="${id}"`) || labOnly.has(id), `${name}: ${id}`);
+		}
 	}
 });
 
-test("a pasted pixel can't run where a phone number and a code are typed", () => {
-	assert.match(otp, /http-equiv="Content-Security-Policy" content="default-src 'self'/);
-	assert.doesNotMatch(otp, /<script(?![^>]*\ssrc=)/, "inline script");
-	assert.doesNotMatch(otp, /(?:src|href)="(?:https?:)?\/\//, "another host");
-	assert.doesNotMatch(read("otp.js") + read("shell.js"), /meta_pixel_custom_script|fbq|app\.js/);
+test("a pasted pixel can't run where a phone number or a code is used", () => {
+	for (const html of [otp, calls]) {
+		assert.match(html, /http-equiv="Content-Security-Policy" content="default-src 'self'/);
+		assert.doesNotMatch(html, /<script(?![^>]*\ssrc=)/, "inline script");
+		assert.doesNotMatch(html, /(?:src|href)="(?:https?:)?\/\//, "another host");
+	}
+	assert.doesNotMatch(read("otp.js") + read("calls.js") + read("shell.js"), /meta_pixel_custom_script|fbq|app\.js/);
 });
 
 test("form fields have a label", () => {
-	for (const [name, html] of Object.entries({ lab, otp })) {
+	for (const [name, html] of Object.entries({ lab, otp, calls })) {
 		for (const [tag] of html.matchAll(/<(?:input|select|textarea)\b[^>]*>/g)) {
 			const id = tag.match(/\sid="([^"]+)"/)?.[1];
 			const wrapped = /type="(?:radio|checkbox)"/.test(tag);
@@ -74,8 +80,8 @@ test("form fields have a label", () => {
 	}
 });
 
-test("both documents set the theme before they are drawn, and load nothing from other hosts", () => {
-	for (const [name, html] of Object.entries({ lab, otp })) {
+test("all documents set the theme before they are drawn, and load nothing from other hosts", () => {
+	for (const [name, html] of Object.entries({ lab, otp, calls })) {
 		assert.ok(html.indexOf('src="/theme.js"') < html.indexOf('href="/styles.css"'), name);
 	}
 	const fonts = [...read("styles.css").matchAll(/url\("([^"]+)"\)/g)].map((m) => m[1]);

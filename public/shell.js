@@ -1,6 +1,6 @@
 /**
  * The frame around every page: the left sidebar with the theme switch, the phone menu, and the strip in index.html that
- * says whether the page sends something out. Both documents use it: index.html (all the tools) and otp.html (OTP codes).
+ * says whether the page sends something out. Every document uses it: index.html (all the tools), otp.html (OTP codes) and calls.html (Calls).
  */
 
 /** Below this width the sidebar is a menu. Keep it the same as in styles.css. */
@@ -29,6 +29,7 @@ export const PAGES = [
 	{ id: "receive", group: "Webhooks", label: "Receive", panel: "webhook-receiver-tab", sends: [false, "Sends nothing.", "This page only receives. Anyone who has the URL can send to it."], icon: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M4 20h16"/>' },
 	{ id: "send", group: "Webhooks", label: "Send", panel: "inbound-sender-tab", sends: [true, "Sends for real.", "Requests go to the URL you enter."], icon: '<path d="M20 4 3 11l7 3 3 7z"/>' },
 	{ id: "mentions", group: "Webhooks", label: "Mentions", panel: "mentions-tab", sends: [false, "Sends nothing.", "This page reads the requests that Receive captured."], icon: '<path d="M4 5h16v11H9l-5 4z"/>' },
+	{ id: "calls", group: "Calling", label: "Calls", href: "/calls.html", icon: '<path d="M6 3h4l2 5-2.5 1.5a11 11 0 0 0 5 5L16 12l5 2v4a3 3 0 0 1-3 3A15 15 0 0 1 3 6a3 3 0 0 1 3-3z"/>' },
 	{ id: "otp", group: "Sign-in", label: "OTP codes", href: "/otp.html", icon: '<path d="M7 3h10v18H7zM10.5 17.5h3"/>' },
 ];
 
