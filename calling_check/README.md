@@ -10,7 +10,7 @@ workspace. This folder has the server side. The page is `public/calls.html`.
 | Site | On this computer | A deployed site, `https://` |
 | Voice backend | `voice-backend-stub.js` | The deployed one |
 
-The page works on your own computer, and on Vercel behind a password. The Cloudflare copy has no calling routes.
+The page works on your own computer, and on Vercel with settings that you type on the page. The Cloudflare copy has no calling routes.
 
 ## Practice
 
@@ -52,15 +52,16 @@ In a browser call you hear yourself. The stand-in makes no recording and does no
 
 ## On Vercel
 
-**These calls are real too.** The page is public, so it shows and does nothing until a person types its password.
-`hosted.js` answers there.
+**These calls are real too.** `hosted.js` answers there. Vercel needs no setting for calls: you type them on the page.
 
-1. In Vercel, open **Settings > Environment Variables**. Add these for **Production** only: `CALL_SITE_URL`,
-   `CALL_API_KEY`, `CALL_API_SECRET`, `CALL_FROM_NUMBER`, `CALL_ASSISTANT`, `ALLOWED_PHONES` and `CALL_PAGE_PASSWORD`.
-2. Redeploy. Vercel gives new settings to new deployments only.
-3. Open `/calls.html` and type the password. If a setting is missing or wrong, the page names it.
+1. Open `/calls.html` and fill in the form. The names are the ones of the table below, in plain words.
+2. Select **Save the settings**. If one is missing or wrong, the page names it.
 
-`CALL_SITE_URL` must start with `https://`. For a site on your computer, use a tunnel with a fixed address, and let only
+The settings go to the lab's server once and come back as a cookie that no script can read, for 7 days. The server keeps
+nothing, so each browser has its own settings. The page never shows the key and the secret again. Leave both empty in an
+edit to keep them. A new site address needs them again. Without someone's own API key, the public page calls nobody.
+
+The site address must start with `https://` and be public. For a site on your computer, use a tunnel with a fixed address, and let only
 this application through. **Check the API key in the tunnel, not only the path:** Frappe runs a `cmd` parameter on every
 path, so with a path rule alone anyone could log in. The rule for ngrok, in the tunnel's `traffic_policy`:
 
@@ -74,10 +75,16 @@ on_http_request:
           status_code: 404
 ```
 
-To turn calls off, remove `CALL_PAGE_PASSWORD` and redeploy, or stop the tunnel. Webhook messages of a hosted copy go to
+If the tunnel's address already serves another program, keep it: send only this path to an internal address with ngrok's
+`forward-internal` action, after the rule above.
+
+To turn calls off, select **Forget the settings**, or stop the tunnel. To lock out every browser, make a new API key.
+Webhook messages of a hosted copy go to
 the **Receive** page.
 
 ## Settings
+
+In `calling_check/.env` on your own computer, and in the form on Vercel.
 
 | Setting | Meaning |
 |---|---|
@@ -86,7 +93,6 @@ the **Receive** page.
 | `CALL_FROM_NUMBER` | The number that is shared with this user |
 | `CALL_ASSISTANT` | ID of the assistant. Empty: staff calls only |
 | `ALLOWED_PHONES` | The only numbers that can be called, separated by commas. Empty: none |
-| `CALL_PAGE_PASSWORD` | Vercel only: the page's password, at least 16 characters. Use a random one |
 | `CALL_STAFF_ID` | The staff member's ID in a staff call. Default `test-lab` |
 | `CALL_SITE_TIMEOUT_SECONDS` | How long the lab waits for the site, 1 to 55. Default 40 |
 | `CALL_READ_EVERY_SECONDS` | How often the page reads the call, 1 to 60. Default 3 |

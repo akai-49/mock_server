@@ -121,7 +121,7 @@ export default async function handler(req, res) {
 		clientIp,
 		userAgent,
 		answerOtp: (request) => answerHosted(request, process.env),
-		answerCalls: (request) => answerHostedCalls({ ...request, headers: req.headers }, process.env),
+		answerCalls: (request) => answerHostedCalls({ ...request, headers: req.headers }, (cookie) => res.setHeader("Set-Cookie", cookie)),
 		// Only the Audience scenarios token; webhook routes keep their defaults.
 		env: {
 				META_CAPI_ACCESS_TOKEN: process.env.META_CAPI_ACCESS_TOKEN,
