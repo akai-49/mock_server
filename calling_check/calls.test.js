@@ -126,10 +126,38 @@ test("a staff call sends the staff side and no assistant", async () => {
 
 test("a number that is not in the list is never called", async () => {
 	const { port, seen } = await start();
-	for (const change of [{ phone: "+919999999999" }, { phone: "" }, { phone: 5 }, { phone: [PHONE] }, { mode: "staff_phone", agent_phone: "+919999999999" }, { mode: "staff_phone" }]) {
+	for (const [field, change] of [["phone", { phone: "+919999999999" }], ["agent_phone", { mode: "staff_phone", agent_phone: "+919999999999" }]]) {
 		const { status, body } = await ask(port, "/api/calls/start", { method: "POST", body: { ...START, ...change } });
-		assert.deepEqual([status, body.code], [403, "PHONE_NOT_ALLOWED"], JSON.stringify(change));
+		assert.deepEqual([status, body.code, body.field], [403, "PHONE_NOT_ALLOWED", field]);
 	}
+	assert.equal(seen.length, 0);
+});
+
+test("without a list any number can be typed, also with spaces", async () => {
+	const { port, seen } = await start(undefined, { ALLOWED_PHONES: "" });
+	const body = { ...START, mode: "staff_phone", phone: " +91 99999-99999 ", agent_phone: "+1 (202) 555-0199" };
+	assert.equal((await ask(port, "/api/calls/start", { method: "POST", body })).status, 200);
+	assert.deepEqual([seen[0].body.phone, seen[0].body.agent_phone], ["+919999999999", "+12025550199"]);
+});
+
+test("something that is not a phone number is never called", async () => {
+	for (const list of ["", ENV.ALLOWED_PHONES]) {
+		const { port, seen } = await start(undefined, { ALLOWED_PHONES: list });
+		const wrong = [undefined, null, "", "  ", 5, [PHONE], {}, "9800099103", "+91", "+91abc", `${PHONE},${PHONE}`, "+9198000991039999999"];
+		for (const value of wrong) {
+			for (const [field, change] of [["phone", { phone: value }], ["agent_phone", { mode: "staff_phone", agent_phone: value }]]) {
+				const { status, body } = await ask(port, "/api/calls/start", { method: "POST", body: { ...START, ...change } });
+				assert.deepEqual([status, body.code, body.field], [400, "PHONE_INVALID", field], JSON.stringify(change));
+			}
+		}
+		assert.equal(seen.length, 0);
+	}
+});
+
+test("a staff member can't be connected to their own phone", async () => {
+	const { port, seen } = await start();
+	const { status, body } = await ask(port, "/api/calls/start", { method: "POST", body: { ...START, mode: "staff_phone", agent_phone: `${PHONE.slice(0, 3)} ${PHONE.slice(3)}` } });
+	assert.deepEqual([status, body.code, body.field], [400, "SAME_PHONE", "agent_phone"]);
 	assert.equal(seen.length, 0);
 });
 

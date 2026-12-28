@@ -122,14 +122,22 @@ test("reading, cancelling and the recording go to the API", async () => {
 test("a phone outside the list, or a wrong body, is refused before the site is asked", async () => {
 	const seen = await setUp();
 	const { cookie } = await save();
-	for (const change of [{ phone: "+12025550999" }, { phone: "" }, { phone: [PHONE] }, { mode: "staff_phone", agent_phone: "+12025550999" }]) {
+	for (const change of [{ phone: "+12025550999" }, { mode: "staff_phone", agent_phone: "+12025550999" }]) {
 		const { status, body } = await ask("POST", "start", { body: { ...START, ...change }, cookie });
 		assert.deepEqual([status, body.code], [403, "PHONE_NOT_ALLOWED"]);
-		assert.match(body.detail, /Phones that can be called/);
+		assert.match(body.detail, /Only these phones can be called/);
 	}
 	assert.equal((await ask("POST", "start", { body: START, cookie, headers: { "content-type": "text/plain" } })).status, 403);
 	for (const body of ["[1]", "nonsense", "null"]) assert.equal((await ask("POST", "start", { body, cookie })).status, 400, body);
 	assert.equal(seen.length, 0);
+});
+
+test("without a list of phones any number can be called", async () => {
+	const seen = await setUp();
+	const { status, cookie } = await save({ ALLOWED_PHONES: "" });
+	assert.equal(status, 200);
+	assert.equal((await ask("POST", "start", { body: { ...START, phone: "+1 202 555 0999" }, cookie })).status, 200);
+	assert.equal(seen[0].body.phone, "+12025550999");
 });
 
 test("a wrong setting is refused and named, and nothing is saved", async () => {
@@ -139,7 +147,7 @@ test("a wrong setting is refused and named, and nothing is saved", async () => {
 		CALL_API_KEY: ["", "a\r\nb", "é"],
 		CALL_API_SECRET: [" ", "a b"],
 		CALL_FROM_NUMBER: ["", "12345"],
-		ALLOWED_PHONES: ["", "nonsense"],
+		ALLOWED_PHONES: ["nonsense"],
 		CALL_SITE_TIMEOUT_SECONDS: ["0", "56", "x"],
 		CALL_READ_EVERY_SECONDS: ["0", "61", "1.5"],
 	};

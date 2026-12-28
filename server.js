@@ -254,7 +254,7 @@ async function main() {
 				? `OTP codes: real messages, through ${config.authUrl.host}, to ${config.allowedPhones.size} allowed number(s).`
 				: "OTP codes: practice. Nothing is sent. For real codes: npm run otp",
 		);
-		if (callConfig) console.log(`Calls: through ${callConfig.siteUrl.host}, to ${callConfig.allowedPhones.size} allowed number(s).`);
+		if (callConfig) console.log(`Calls: through ${callConfig.siteUrl.host}, to ${callConfig.allowedPhones.size ? `${callConfig.allowedPhones.size} allowed number(s)` : "any number"}.`);
 	});
 }
 

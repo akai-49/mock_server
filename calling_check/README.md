@@ -47,7 +47,7 @@ In a browser call you hear yourself. The stand-in makes no recording and does no
 **These calls ring real phones and cost money.**
 
 1. On the deployed site, follow `AI Calling API - Staff Setup.md`: a user, a shared number and an assistant.
-2. Put its address, key, number and assistant in `calling_check/.env`. **Replace `ALLOWED_PHONES`** with your own phones.
+2. Put its address, key, number and assistant in `calling_check/.env`. Type the numbers to call on the page. To limit the calls to your own phones, put them in `ALLOWED_PHONES`.
 3. Run `npm run calls` only, without the stand-in.
 
 ## On Vercel
@@ -98,7 +98,7 @@ In `calling_check/.env` on your own computer, and in the form on Vercel.
 | `CALL_API_KEY`, `CALL_API_SECRET` | Key of the application's user. The browser never gets it |
 | `CALL_FROM_NUMBER` | The number that is shared with this user |
 | `CALL_ASSISTANT` | ID of the assistant. Empty: staff calls only |
-| `ALLOWED_PHONES` | The only numbers that can be called, separated by commas. Empty: none |
+| `ALLOWED_PHONES` | The only numbers that can be called, separated by commas. Empty: any number |
 | `CALL_STAFF_ID` | The staff member's ID in a staff call. Default `test-lab` |
 | `CALL_SITE_TIMEOUT_SECONDS` | How long the lab waits for the site, 1 to 55. Default 40 |
 | `CALL_READ_EVERY_SECONDS` | How often the page reads the call, 1 to 60. Default 3 |

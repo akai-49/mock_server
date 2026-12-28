@@ -9,6 +9,8 @@ const $ = (id) => document.getElementById(id);
 const SAVED_KEY = "lab-call"; // the request of the open call: a reload must not lose its key
 const KEY_LENGTH = 60;
 const FINAL = ["Completed", "No Answer", "Busy", "Failed", "Do Not Call", "Cancelled"];
+/** Fields of the call form: the name in the API, and the ID on the page. */
+const CALL_FIELDS = { phone: "phone", agent_phone: "agent-phone", external_ref: "ref" };
 const HINTS = {
 	ai: "The assistant asks your questions and gives you the answers.",
 	staff_phone: "The staff member's phone rings first. Then MSuite connects the person.",
@@ -283,32 +285,37 @@ async function sendStart(button) {
 		$("current").hidden = true;
 		$("start").hidden = false;
 		say(body.detail ?? "The call was refused.", true);
+		markCallField(body.field);
 		return;
 	}
 	showCall();
 	$("current-title").focus();
 }
 
+/** Mark the wrong field of the call form, by its name in the API, and go to it. Without a name, none is wrong. */
+function markCallField(name) {
+	const wrong = CALL_FIELDS[name];
+	for (const id of Object.values(CALL_FIELDS)) $(id).setAttribute("aria-invalid", String(id === wrong));
+	if (wrong) $(wrong).focus();
+}
+
 /** Make a new call from the form. */
 function startCall() {
 	if (isBusy) return;
 	const kind = mode();
-	if (!$("ref").value.trim()) {
-		$("ref").setAttribute("aria-invalid", "true");
-		$("ref").focus();
-		say("Type your record: the API needs it.", true);
-		return;
-	}
-	$("ref").removeAttribute("aria-invalid");
+	const empty = [["phone", "Type the To number."], ["agent_phone", "Type the staff member's phone."], ["external_ref", "Type your record: the API needs it."]]
+		.find(([name]) => (name !== "agent_phone" || kind === "staff_phone") && !$(CALL_FIELDS[name]).value.trim());
+	markCallField(empty?.[0]);
+	if (empty) return say(empty[1], true);
 	const request = {
 		mode: kind,
-		phone: $("phone").value,
+		phone: $("phone").value.trim(),
 		name: $("name").value.trim(),
 		external_ref: $("ref").value.trim(),
 		idempotency_key: crypto.randomUUID(),
 	};
 	if (kind === "ai") request.questions = typedQuestions();
-	if (kind === "staff_phone") request.agent_phone = $("agent-phone").value;
+	if (kind === "staff_phone") request.agent_phone = $("agent-phone").value.trim();
 	current = { request };
 	sendStart($("call"));
 }
@@ -348,10 +355,6 @@ async function start() {
 	if (!lab.configured) return;
 	$("settings-bar").hidden = !lab.settings;
 	$("mode-note").textContent = `Calls go through ${lab.site}, from ${lab.from_number}.${lab.is_real ? " These are real calls: phones ring, and each call costs money." : ""}`;
-	for (const id of ["phone", "agent-phone"]) $(id).replaceChildren(...lab.phones.map((phone) => new Option(phone, phone)));
-	$("agent-phone").selectedIndex = lab.phones.length - 1; // not the person who is called
-	if (!lab.phones.length) say(`Add numbers to ALLOWED_PHONES in ${lab.settings_in}.`, true);
-	$("call").disabled = !lab.phones.length;
 	document.querySelector("[value=ai]").disabled = !lab.can_ask_ai; // the settings can change while the page is open
 	if (!lab.can_ask_ai && mode() === "ai") document.querySelector("[value=staff_phone]").checked = true;
 	showFields();
