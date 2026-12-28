@@ -2,7 +2,7 @@
  * The server side of the Calls page. It uses the AI Calling API as an outside application does: the browser talks to
  * this server, and only this server calls the MSuite site, with its API key.
  *
- * `handleCalls` answers this computer only (hosted.js is for Vercel), and calls only the numbers in ALLOWED_PHONES. The webhook route is the exception: it
+ * `handleCalls` answers this computer only (hosted.js is for Vercel), and calls only the numbers in ALLOWED_PHONES, if there are any. The webhook route is the exception: it
  * also answers through a tunnel, and accepts signed messages only.
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
@@ -23,8 +23,8 @@ const STAFF_ID = "test-lab"; // the staff member's ID in this application, if CA
 const START_FIELDS = ["mode", "phone", "name", "external_ref", "idempotency_key"];
 
 /** An answer in the shape of the API's own errors. */
-export function refusal(status, code, detail) {
-	return { status, body: { accepted: false, code, detail } };
+export function refusal(status, code, detail, field) {
+	return { status, body: { accepted: false, code, detail, ...(field && { field }) } };
 }
 
 /** The answer to a route that is not there. */
@@ -134,17 +134,26 @@ async function askSite(config, method, name, fields) {
 	return refusal(502, "NO_ANSWER", `The site answered ${answer.status} without a reply of the API. ${why}`);
 }
 
-/** Start a call, if the number may be called. The number that calls and the assistant come from the settings. */
+/** Why a typed number can't be called, or null. An empty ALLOWED_PHONES sets no limit. */
+function phoneProblem(config, field, phone) {
+	if (!isE164(phone)) return refusal(400, "PHONE_INVALID", "Type the number with a plus and the country code, such as +91.", field);
+	if (!config.allowedPhones.size || config.allowedPhones.has(phone)) return null;
+	return refusal(403, "PHONE_NOT_ALLOWED", `ALLOWED_PHONES doesn't have this number. Add it, or empty that setting to call any number. It is in ${config.place}.`, field);
+}
+
+/** Start a call to the typed number. The number that calls and the assistant come from the settings. */
 function startCall(config, fields) {
-	const isAllowed = (phone) => typeof phone === "string" && config.allowedPhones.has(phone);
-	const { mode, phone, agent_phone: agentPhone, questions } = fields;
-	if (!isAllowed(phone) || (mode === "staff_phone" && !isAllowed(agentPhone))) {
-		return refusal(403, "PHONE_NOT_ALLOWED", `Add this number to ALLOWED_PHONES in ${config.place}.`);
+	const { mode, questions } = fields;
+	const [phone, agentPhone] = [fields.phone, fields.agent_phone].map((typed) => (typeof typed === "string" ? cleanPhone(typed) : ""));
+	const problem = phoneProblem(config, "phone", phone) ?? (mode === "staff_phone" ? phoneProblem(config, "agent_phone", agentPhone) : null);
+	if (problem) return problem;
+	if (mode === "staff_phone" && phone === agentPhone) {
+		return refusal(400, "SAME_PHONE", "The staff member and the person need two different phones.", "agent_phone");
 	}
 	const byMode = mode === "ai" ? { assistant: config.assistant, questions } : { agent_ref: config.staffId };
 	if (mode === "staff_phone") byMode.agent_phone = agentPhone;
 	const common = Object.fromEntries(START_FIELDS.map((name) => [name, fields[name]]));
-	return askSite(config, "POST", "start_call", { ...common, from_number: config.fromNumber, ...byMode });
+	return askSite(config, "POST", "start_call", { ...common, phone, from_number: config.fromNumber, ...byMode });
 }
 
 /** Whether a webhook message is from MSuite and new: section 7 of the API guide. */
@@ -178,7 +187,6 @@ function describe(config) {
 		can_ask_ai: Boolean(config.assistant),
 		has_webhook: Boolean(config.webhookSecret),
 		read_every_seconds: config.readEverySeconds,
-		settings_in: config.place,
 	};
 }
 

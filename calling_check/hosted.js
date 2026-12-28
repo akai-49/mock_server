@@ -19,13 +19,13 @@ const LABELS = {
 	CALL_API_SECRET: "API secret",
 	CALL_FROM_NUMBER: "From number",
 	CALL_ASSISTANT: "Assistant ID",
-	ALLOWED_PHONES: "Phones that can be called",
+	ALLOWED_PHONES: "Only these phones can be called",
 	CALL_STAFF_ID: "Staff ID",
 	CALL_SITE_TIMEOUT_SECONDS: "Wait for the site",
 	CALL_READ_EVERY_SECONDS: "Read the call every",
 };
 const NAMES = Object.keys(LABELS);
-const OPTIONAL = ["CALL_ASSISTANT", "CALL_STAFF_ID", "CALL_SITE_TIMEOUT_SECONDS", "CALL_READ_EVERY_SECONDS"];
+const OPTIONAL = ["CALL_ASSISTANT", "ALLOWED_PHONES", "CALL_STAFF_ID", "CALL_SITE_TIMEOUT_SECONDS", "CALL_READ_EVERY_SECONDS"];
 
 /**
  * Answer a request under /api/calls/ of the hosted lab.
