@@ -2,7 +2,7 @@
  * The Calls page: start a call through the AI Calling API, follow it, cancel it. It talks to the lab's own server,
  * which has the API key.
  */
-import { closeMicrophone, connectSound, openMicrophone } from "./call-sound.js";
+import { startBrowserCall } from "./ai-calling-browser.js";
 import { initShell } from "./shell.js";
 
 const $ = (id) => document.getElementById(id);
@@ -211,13 +211,29 @@ function startFresh() {
 	$("phone").focus();
 }
 
-/** Connect the sound of a call in the browser. */
-function joinSound(address, audio) {
-	const words = { connected: "The person answered. Talk now.", ended: "The call ended.", lost: "The sound connection was lost." };
-	hangUpSound = connectSound(address, audio, (event) => {
-		if (event !== "connected") hangUpSound = null;
-		say(words[event], event === "lost");
+/**
+ * Start a call with the sound in this page.
+ *
+ * @param {() => Promise<object>} send Sends the start request, and gives the answer's body.
+ * @throws When there is no microphone, or the answer has no address for the sound.
+ */
+async function startWithSound(send) {
+	const words = { connected: "The person answered. Talk now.", ended: "The call ended.", lost: "The sound connection was lost, so the call is cancelled." };
+	let id;
+	const call = await startBrowserCall({
+		getAddress: async () => {
+			const body = await send();
+			id = body.call;
+			return body.ws_url;
+		},
+		onEvent: (event) => {
+			if (event !== "connected") hangUpSound = null;
+			say(words[event], event === "lost");
+			if (event === "lost") ask("cancel", { call: id }); // the person can still be on the line
+		},
+		workletUrl: "/mic-worklet.js", // the policy of this page forbids blob:
 	});
+	hangUpSound = call.hangUp;
 }
 
 /**
@@ -230,25 +246,32 @@ async function sendStart(button) {
 	isBusy = true;
 	button.setAttribute("aria-busy", "true");
 	say("");
-	let audio = null;
+	let reply = null;
+	let hasSound = true;
+	const send = async () => {
+		sessionStorage.setItem(SAVED_KEY, JSON.stringify(current.request));
+		reply = await ask("start", current.request);
+		return reply.body;
+	};
 	try {
-		if (current.request.mode === "staff_browser") audio = await openMicrophone();
+		await (current.request.mode === "staff_browser" ? startWithSound(send) : send());
 	} catch {
+		hasSound = false;
+	}
+	if (!reply) {
 		isBusy = false;
 		button.removeAttribute("aria-busy");
 		current = null;
 		say("The browser gave no microphone, so nobody was called. Allow it for this page, then try again.", true);
 		return;
 	}
-	sessionStorage.setItem(SAVED_KEY, JSON.stringify(current.request));
-	const { status, body } = await ask("start", current.request);
+	const { status, body } = reply;
 	isBusy = false;
 	button.removeAttribute("aria-busy");
 	addReply("Start", body.accepted ? "Accepted" : (body.code ?? "Refused"), Boolean(body.accepted), body.accepted ? `Call ${body.call} is ${body.status}.` : (body.detail ?? `Status ${status}`));
-	if (body.accepted && body.ws_url && audio) joinSound(body.ws_url, audio);
-	else if (audio) closeMicrophone(audio);
 	if (body.accepted) {
 		Object.assign(current, { id: body.call, state: { status: body.status } });
+		if (!hasSound) say("This call has no sound in the page. Hang up, then start a new call.", true);
 	} else if (["NO_ANSWER", "LAB_STOPPED"].includes(body.code)) {
 		say("The call may have started. The same request again starts no second call.", true);
 	} else if (body.code === "UNKNOWN_OUTCOME") {

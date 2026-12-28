@@ -46,7 +46,7 @@ In a browser call you hear yourself. The stand-in makes no recording and does no
 
 **These calls ring real phones and cost money.**
 
-1. On the deployed site, follow section 10 of `AI Calling API.md`: a user, a shared number and an assistant.
+1. On the deployed site, follow `AI Calling API - Staff Setup.md`: a user, a shared number and an assistant.
 2. Put its address, key, number and assistant in `calling_check/.env`. **Replace `ALLOWED_PHONES`** with your own phones.
 3. Run `npm run calls` only, without the stand-in.
 
@@ -81,6 +81,12 @@ If the tunnel's address already serves another program, keep it: send only this 
 To turn calls off, select **Forget the settings**, or stop the tunnel. To lock out every browser, make a new API key.
 Webhook messages of a hosted copy go to
 the **Receive** page.
+
+## The sound of a browser call
+
+`public/ai-calling-browser.js` and `public/mic-worklet.js` are copies of the npm package `ai-calling-browser`. Its source
+is `sdk/browser` in the app `ai_calling`. Do not edit the copies. After a change of the package, run `npm pack --dry-run` in its folder,
+copy `index.js` and `mic-worklet.js` here under these names, and keep the first line with the new version.
 
 ## Settings
 
