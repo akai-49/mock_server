@@ -33,7 +33,7 @@
 </div>
 <p id="keep-key" class="hint" hidden>Leave the key and the secret empty to keep the saved ones.</p>
 <div class="fields">
-<div class="field"><label for="CALL_FROM_NUMBER">Number that calls</label><input id="CALL_FROM_NUMBER" name="CALL_FROM_NUMBER" type="tel" autocomplete="off" aria-describedby="CALL_FROM_NUMBER-hint" /><p id="CALL_FROM_NUMBER-hint" class="hint">The MSuite number that is shared with this user. With + and country code.</p></div>
+<div class="field"><label for="CALL_FROM_NUMBER">From number</label><input id="CALL_FROM_NUMBER" name="CALL_FROM_NUMBER" type="tel" autocomplete="off" aria-describedby="CALL_FROM_NUMBER-hint" /><p id="CALL_FROM_NUMBER-hint" class="hint">The MSuite number that is shared with this user. With + and country code.</p></div>
 <div class="field"><label for="CALL_ASSISTANT">Assistant ID</label><input id="CALL_ASSISTANT" name="CALL_ASSISTANT" type="text" autocomplete="off" aria-describedby="CALL_ASSISTANT-hint" /><p id="CALL_ASSISTANT-hint" class="hint">An active Outbound assistant. Empty: staff calls only.</p></div>
 </div>
 <div class="field"><label for="ALLOWED_PHONES">Phones that can be called</label><input id="ALLOWED_PHONES" name="ALLOWED_PHONES" type="text" autocomplete="off" aria-describedby="ALLOWED_PHONES-hint" /><p id="ALLOWED_PHONES-hint" class="hint">With + and country code. Put a comma between two numbers.</p></div>
@@ -59,7 +59,7 @@
 
 <form id="start" novalidate>
 <fieldset><legend>Who talks to the person</legend><div class="pick three"><label><input type="radio" name="mode" value="ai" checked /> AI assistant</label><label><input type="radio" name="mode" value="staff_phone" /> Staff, by phone</label><label><input type="radio" name="mode" value="staff_browser" /> Staff, in this browser</label></div><p id="mode-hint" class="hint"></p></fieldset>
-<div class="field"><label for="phone">Number to call</label><select id="phone" aria-describedby="phone-hint"></select><p id="phone-hint" class="hint">Only the allowed phones of the settings are here.</p></div>
+<div class="field"><label for="phone">To number</label><select id="phone" aria-describedby="phone-hint"></select><p id="phone-hint" class="hint">Only the allowed phones of the settings are here.</p></div>
 <div id="agent-field" class="field" hidden><label for="agent-phone">Staff member's phone, rings first</label><select id="agent-phone"></select></div>
 <div class="fields">
 <div class="field"><label for="name">Name of the person</label><input id="name" type="text" maxlength="140" autocomplete="off" /></div>

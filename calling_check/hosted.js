@@ -17,7 +17,7 @@ const LABELS = {
 	CALL_SITE_URL: "Site address",
 	CALL_API_KEY: "API key",
 	CALL_API_SECRET: "API secret",
-	CALL_FROM_NUMBER: "Number that calls",
+	CALL_FROM_NUMBER: "From number",
 	CALL_ASSISTANT: "Assistant ID",
 	ALLOWED_PHONES: "Phones that can be called",
 	CALL_STAFF_ID: "Staff ID",
