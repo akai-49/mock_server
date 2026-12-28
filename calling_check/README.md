@@ -38,7 +38,7 @@ The last digit of the called number picks the end of the call:
 | `2` | `Busy` |
 | other | They talk, and each question gets the answer "practice answer" |
 
-In a browser call you hear yourself. The stand-in makes no recording and does not try an unanswered call again.
+In a browser call you hear yourself. Incoming calls do not work in practice, because the stand-in gives no login. The stand-in makes no recording and does not try an unanswered call again.
 
 **Put the site back**, in the same `sites` folder: `../env/bin/python <mock_server>/calling_check/setup_site.py --undo`
 
@@ -49,6 +49,16 @@ In a browser call you hear yourself. The stand-in makes no recording and does no
 1. On the deployed site, follow `AI Calling API - Staff Setup.md`: a user, a shared number and an assistant.
 2. Put its address, key, number and assistant in `calling_check/.env`. Type the numbers to call on the page. To limit the calls to your own phones, put them in `ALLOWED_PHONES`.
 3. Run `npm run calls` only, without the stand-in.
+
+## Incoming calls
+
+This needs a real site and number: **Answered By** Team and your user as **External Application User** (`AI Calling API - Staff Setup.md`).
+
+1. Select **Receive calls** and allow the microphone. The page gets a login with `get_phone_login`. The API key stays on the server.
+2. Type a **Personal phone** and select **Save**. It rings when nobody answers in a browser. An empty phone removes it.
+3. Call the number from another phone. Select **Answer** or **Decline**.
+
+The staff member is `CALL_STAFF_ID`. Some seconds after the call, the list shows its status and who answered.
 
 ## On Vercel
 
@@ -87,6 +97,8 @@ the **Receive** page.
 `public/ai-calling-browser.js` and `public/mic-worklet.js` are copies of the npm package `ai-calling-browser`. Its source
 is `sdk/browser` in the app `ai_calling`. Do not edit the copies. After a change of the package, run `npm pack --dry-run` in its folder,
 copy `index.js` and `mic-worklet.js` here under these names, and keep the first line with the new version.
+`public/ai-calling-browser-incoming.js` is the copy of `incoming.js`. `public/plivobrowsersdk.js` is the file `dist/plivobrowsersdk.js`
+of the npm package `plivo-browser-sdk` 2.2.22, with its license beside it.
 
 ## Settings
 
@@ -99,7 +111,7 @@ In `calling_check/.env` on your own computer, and in the form on Vercel.
 | `CALL_FROM_NUMBER` | The number that is shared with this user |
 | `CALL_ASSISTANT` | ID of the assistant. Empty: staff calls only |
 | `ALLOWED_PHONES` | The only numbers that can be called, separated by commas. Empty: any number |
-| `CALL_STAFF_ID` | The staff member's ID in a staff call. Default `test-lab` |
+| `CALL_STAFF_ID` | The staff member's ID, in a staff call and for incoming calls. Default `test-lab` |
 | `CALL_SITE_TIMEOUT_SECONDS` | How long the lab waits for the site, 1 to 55. Default 40 |
 | `CALL_READ_EVERY_SECONDS` | How often the page reads the call, 1 to 60. Default 3 |
 | `CALL_WEBHOOK_SECRET` | Signing secret of the webhook. Empty: the lab takes no webhook. Not used on Vercel |
