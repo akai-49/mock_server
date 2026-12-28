@@ -68,6 +68,8 @@ export async function receiveCalls({ getLogin, onEvent, Plivo }) {
 		onEvent("ended", info);
 		if (isRenewalDue) renew();
 	};
+	/** Whether there is a call now. If so, finish() signs in again after it. */
+	const isInCall = () => (isRenewalDue = Boolean(current));
 	/** Load the Plivo SDK and follow its events. */
 	const makeClient = async () => {
 		const Sdk = Plivo ?? (await import("plivo-browser-sdk")).default;
@@ -88,7 +90,8 @@ export async function receiveCalls({ getLogin, onEvent, Plivo }) {
 		made.on("onIncomingCall", (_from, headers, call) => {
 			if (isStopped || current) return; // the SDK itself declines a second call
 			const phone = header(headers, "x-ph-caller");
-			current = { id: call?.callUUID, info: { call: header(headers, "x-ph-call"), phone: phone && `+${phone}` }, isConnected: false };
+			const isNumber = /^\d+$/.test(phone); // a hidden caller has a word here
+			current = { id: call?.callUUID, info: { call: header(headers, "x-ph-call"), phone: isNumber ? `+${phone}` : "" }, isConnected: false };
 			onEvent("ringing", current.info);
 		});
 		made.on("onCallAnswered", () => {
@@ -102,13 +105,12 @@ export async function receiveCalls({ getLogin, onEvent, Plivo }) {
 	/** Get a login from your server and sign in with it. During a call it waits, because it could cut the sound. */
 	async function renew() {
 		if (isStopped) return;
-		isRenewalDue = Boolean(current);
-		if (isRenewalDue) return;
+		if (isInCall()) return;
 		try {
 			const { token, expires_in: seconds } = await getLogin();
 			if (!token || !(seconds > 0)) throw new Error("getLogin gave no token and expires_in.");
 			client ??= await makeClient();
-			if (isStopped) return;
+			if (isStopped || isInCall()) return; // a call can have come meanwhile
 			client.loginWithAccessToken(token);
 			signInAfter(Math.max(seconds - RENEW_EARLY_SECONDS, RETRY_SECONDS));
 		} catch (error) {
