@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import http from "node:http";
 import { afterEach, test } from "node:test";
-import { decode, encode } from "../public/mulaw.js";
 import { createLabServer } from "../server.js";
 import { readCallConfig } from "./server.js";
 
@@ -184,13 +183,4 @@ test("a webhook counts only with a good and new signature, also through a tunnel
 	assert.deepEqual(body.webhooks.map((w) => [w.call, w.status]), [["c1", "Completed"]]);
 	const without = await start(undefined, { CALL_WEBHOOK_SECRET: "" });
 	assert.equal((await ask(without.port, "/api/calls/webhook", { method: "POST", body: raw, headers: signed(Date.now(), "") })).status, 404);
-});
-
-test("mu-law sound: known values, and there and back", () => {
-	assert.deepEqual([...encode(Float32Array.of(0, 1, -1, 2, -2))], [0xff, 0x80, 0x00, 0x80, 0x00]);
-	assert.equal(decode(Uint8Array.of(0xff))[0], 0);
-	for (const value of [0.5, -0.5, 0.1, -0.01, 0.002]) {
-		const [back] = decode(encode(Float32Array.of(value)));
-		assert.ok(Math.abs(back - value) < Math.abs(value) * 0.05 + 0.0005, `${value} became ${back}`);
-	}
 });

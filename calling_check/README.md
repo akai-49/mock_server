@@ -82,6 +82,12 @@ To turn calls off, select **Forget the settings**, or stop the tunnel. To lock o
 Webhook messages of a hosted copy go to
 the **Receive** page.
 
+## The sound of a browser call
+
+`public/ai-calling-browser.js` and `public/mic-worklet.js` are copies of the npm package `ai-calling-browser`. Its source
+is `sdk/browser` in the app `ai_calling`. Do not edit the copies. After a change of the package, run `npm pack --dry-run` in its folder,
+copy `index.js` and `mic-worklet.js` here under these names, and keep the first line with the new version.
+
 ## Settings
 
 In `calling_check/.env` on your own computer, and in the form on Vercel.
