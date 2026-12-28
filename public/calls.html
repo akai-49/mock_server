@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<!-- This page starts calls: only our own files may run. The sound of a browser call comes over a WebSocket. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' ws://127.0.0.1:* wss:; base-uri 'none'; form-action 'self'" />
+<!-- This page starts calls: only our own files may run. The sound of a browser call comes over a WebSocket. Incoming calls use Plivo. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' ws://127.0.0.1:* wss: https://*.plivo.com; media-src 'self' https://cdn.plivo.com; base-uri 'none'; form-action 'self'" />
 <meta name="robots" content="noindex" />
 <title>Calls | MSuite Test Lab</title>
 <script src="/theme.js"></script>
@@ -81,6 +81,25 @@
 <p id="recording-place" hidden><a id="recording-link" target="_blank" rel="noopener noreferrer">Play the recording</a></p>
 </section>
 <p id="news" class="feedback" role="status"></p>
+
+<section id="incoming" class="otp-done incoming" aria-labelledby="incoming-title">
+<div class="block-head"><h2 id="incoming-title">Incoming calls</h2><button id="receive" type="button">Receive calls</button></div>
+<p id="incoming-news" class="feedback" role="status">This page doesn't receive calls now.</p>
+<div id="ring" hidden>
+<p id="ring-text" class="mode-note" role="alert"></p>
+<div class="actions">
+<button id="answer" type="button" class="primary">Answer</button>
+<button id="decline" type="button">Decline</button>
+<button id="mute" type="button" aria-pressed="false" hidden>Mute</button>
+<button id="hang-up" type="button" hidden>Hang up</button>
+</div>
+</div>
+<form id="staff-form" class="with-button" novalidate>
+<div class="field"><label for="staff-phone">Personal phone</label><input id="staff-phone" type="tel" autocomplete="off" aria-describedby="staff-phone-hint" /><p id="staff-phone-hint" class="hint"></p></div>
+<button id="save-staff">Save</button>
+</form>
+<p id="staff-news" class="feedback" role="status"></p>
+</section>
 </div>
 
 <section class="back" aria-labelledby="back-title"><div class="follow">

@@ -20,7 +20,7 @@ const SETTINGS = {
 	CALL_READ_EVERY_SECONDS: "",
 };
 const START = { mode: "ai", phone: PHONE, external_ref: "APP-1", idempotency_key: "k1" };
-const ROUTES = [["GET", "webhooks"], ["GET", "get?call=c1"], ["GET", "recording?call=c1"], ["POST", "start", START], ["POST", "cancel", { call: "c1" }]];
+const ROUTES = [["GET", "webhooks"], ["GET", "get?call=c1"], ["GET", "recording?call=c1"], ["POST", "start", START], ["POST", "cancel", { call: "c1" }], ["POST", "login", {}], ["POST", "staff", { phone: "" }]];
 const open = [];
 
 afterEach(async () => {

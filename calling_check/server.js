@@ -156,6 +156,21 @@ function startCall(config, fields) {
 	return askSite(config, "POST", "start_call", { ...common, phone, from_number: config.fromNumber, ...byMode });
 }
 
+/** A login for the browser of the staff member, to receive calls. The page gets the token and its time only. */
+async function getLogin(config) {
+	const answer = await askSite(config, "POST", "get_phone_login", { agent_ref: config.staffId, number: config.fromNumber });
+	const { token, expires_in } = answer.body;
+	return token ? { status: 200, body: { token, expires_in } } : answer;
+}
+
+/** Save the staff member's personal phone, which rings when nobody answers in the browser. An empty text removes it. */
+function saveStaff(config, { phone: typed }) {
+	const isEmpty = typeof typed === "string" && !typed.trim();
+	const phone = typeof typed === "string" ? cleanPhone(typed) : "";
+	const problem = isEmpty ? null : phoneProblem(config, "phone", phone);
+	return problem ?? askSite(config, "POST", "save_staff", { agent_ref: config.staffId, phone });
+}
+
 /** Whether a webhook message is from MSuite and new: section 7 of the API guide. */
 function isFromMsuite(secret, timestamp = "", rawBody, signature = "") {
 	if (!/^\d+$/.test(timestamp) || Math.abs(Date.now() - Number(timestamp)) > MAX_WEBHOOK_AGE_MS) return false;
@@ -183,6 +198,7 @@ function describe(config) {
 		site: config.siteUrl.host,
 		is_real: config.siteUrl.protocol === "https:", // plain http is a site on this computer
 		from_number: config.fromNumber,
+		staff_id: config.staffId,
 		phones: [...config.allowedPhones],
 		can_ask_ai: Boolean(config.assistant),
 		has_webhook: Boolean(config.webhookSecret),
@@ -203,11 +219,14 @@ export async function answerRoute(config, { route, query, headers, readFields })
 	if (route === "GET webhooks") return { status: 200, body: { webhooks: config.webhooks } };
 	if (route === "GET get") return askSite(config, "GET", `get_call?${query}`);
 	if (route === "GET recording") return askSite(config, "GET", `get_recording_url?${query}`);
-	if (!["POST start", "POST cancel"].includes(route)) return NOTHING;
+	if (!["POST start", "POST cancel", "POST login", "POST staff"].includes(route)) return NOTHING;
 	if (!isJson({ headers })) return refusal(403, "FORBIDDEN", "Send JSON.");
 	const fields = await readFields();
 	if (!fields || typeof fields !== "object" || Array.isArray(fields)) return refusal(400, "BAD_REQUEST", "Send a JSON object.");
-	return route === "POST start" ? startCall(config, fields) : askSite(config, "POST", "cancel_call", { call: fields.call });
+	if (route === "POST start") return startCall(config, fields);
+	if (route === "POST login") return getLogin(config);
+	if (route === "POST staff") return saveStaff(config, fields);
+	return askSite(config, "POST", "cancel_call", { call: fields.call });
 }
 
 /**

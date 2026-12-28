@@ -2,6 +2,7 @@
  * The Calls page: start a call through the AI Calling API, follow it, cancel it. It talks to the lab's own server,
  * which has the API key.
  */
+import { receiveCalls } from "./ai-calling-browser-incoming.js";
 import { startBrowserCall } from "./ai-calling-browser.js";
 import { initShell } from "./shell.js";
 
@@ -23,6 +24,8 @@ let isBusy = false;
 let hangUpSound = null;
 let webhooksSeen = 0;
 let nextRead = 0;
+/** What receives the calls of this page, or null. */
+let phone = null;
 /** What the server says about its settings. */
 let lab = {};
 
@@ -338,6 +341,114 @@ async function getRecording() {
 	if (isGood) $("recording-link").href = body.url;
 }
 
+/** Say something about incoming calls. `id` is the place. */
+function sayIn(id, text, isBad = false) {
+	$(id).textContent = text;
+	$(id).dataset.type = isBad ? "error" : "";
+}
+
+/** Load the Plivo SDK once. It is a big file, so only a page that receives calls loads it. */
+function loadPlivo() {
+	return new Promise((resolve, reject) => {
+		if (window.Plivo) return resolve(window.Plivo);
+		const script = Object.assign(document.createElement("script"), { src: "/plivobrowsersdk.js" });
+		script.onload = () => resolve(window.Plivo);
+		script.onerror = () => reject(new Error("The Plivo SDK did not load."));
+		document.head.append(script);
+	});
+}
+
+/** Get a login for this browser. The token stays in memory. */
+async function getLogin() {
+	const { status, body } = await ask("login", {});
+	if (status !== 200) throw new Error(body.detail ?? `Status ${status}`);
+	return body;
+}
+
+/** Show the buttons of a call that rings, or of one that runs. */
+function showRing(isConnected) {
+	$("ring").hidden = false;
+	$("answer").hidden = $("decline").hidden = isConnected;
+	$("mute").hidden = $("hang-up").hidden = !isConnected;
+	setMuted(false);
+	if (isConnected) $("hang-up").focus();
+}
+
+/** Turn the microphone off or on, and show it on the button. */
+function setMuted(isMuted) {
+	phone?.setMuted(isMuted);
+	$("mute").setAttribute("aria-pressed", String(isMuted));
+	$("mute").textContent = isMuted ? "Unmute" : "Mute";
+}
+
+/** Read an incoming call once, some seconds after its end, to show what the API says about it. */
+function readIncoming(call) {
+	setTimeout(async () => {
+		const { status, body } = await ask(`get?${new URLSearchParams({ call })}`);
+		const isGood = status === 200;
+		addReply("Incoming call", isGood ? body.status : (body.code ?? "Refused"), isGood, isGood ? `Call ${call}. Answered by: ${body.agent_ref || "nobody known"}.` : body.detail);
+	}, 1000 * lab.read_every_seconds);
+}
+
+/** Show an event of the incoming calls. */
+function onIncoming(event, { call, phone: caller, error }) {
+	const who = caller || "an unknown number";
+	if (event === "ready") sayIn("incoming-news", `Calls to ${lab.from_number} ring here.`);
+	if (event === "waiting") sayIn("incoming-news", "Another tab receives the calls. This one takes over when you close it.");
+	if (event === "error") sayIn("incoming-news", `The login failed, and the page tries again. ${error}`, true);
+	if (event === "ringing") {
+		$("ring-text").textContent = `Call from ${who}`;
+		showRing(false);
+	}
+	if (event === "connected") {
+		$("ring-text").textContent = `You talk to ${who}`;
+		showRing(true);
+	}
+	if (event === "ended") {
+		if ($("ring").contains(document.activeElement)) $("receive").focus();
+		$("ring").hidden = true;
+		$("ring-text").textContent = "";
+		if (call) readIncoming(call);
+	}
+}
+
+/** Start to receive calls in this page, or stop. */
+async function toggleReceiving() {
+	const button = $("receive");
+	if (button.hasAttribute("aria-busy")) return;
+	if (phone) {
+		phone.stop();
+		phone = null;
+		button.textContent = "Receive calls";
+		return sayIn("incoming-news", "This page doesn't receive calls now.");
+	}
+	button.setAttribute("aria-busy", "true");
+	sayIn("incoming-news", "Signing in…");
+	try {
+		phone = await receiveCalls({ getLogin, onEvent: onIncoming, Plivo: await loadPlivo() });
+		button.textContent = "Stop receiving calls";
+	} catch (error) {
+		const hasNoMicrophone = error instanceof DOMException; // its text can be empty
+		sayIn("incoming-news", hasNoMicrophone ? "The browser gave no microphone. Connect one and allow it for this page, then try again." : error.message, true);
+	}
+	button.removeAttribute("aria-busy");
+}
+
+/** Save the phone that rings when nobody answers in the browser. */
+async function saveStaffPhone() {
+	const button = $("save-staff");
+	if (button.hasAttribute("aria-busy")) return;
+	button.setAttribute("aria-busy", "true");
+	const typed = $("staff-phone").value.trim();
+	const { status, body } = await ask("staff", { phone: typed });
+	button.removeAttribute("aria-busy");
+	const isGood = status === 200;
+	$("staff-phone").setAttribute("aria-invalid", String(!isGood));
+	const news = typed ? `Saved. ${body.phone} rings when nobody answers in a browser.` : "Removed. No personal phone rings.";
+	sayIn("staff-news", isGood ? news : (body.detail ?? `Status ${status}`), !isGood);
+	if (!isGood) $("staff-phone").focus();
+}
+
 /** Show the fields of the chosen kind of call. */
 function showFields() {
 	$("mode-hint").textContent = HINTS[mode()];
@@ -358,6 +469,7 @@ async function start() {
 	document.querySelector("[value=ai]").disabled = !lab.can_ask_ai; // the settings can change while the page is open
 	if (!lab.can_ask_ai && mode() === "ai") document.querySelector("[value=staff_phone]").checked = true;
 	showFields();
+	$("staff-phone-hint").textContent = `Of the staff member ${lab.staff_id}. It rings when nobody answers in a browser. Empty: removes it.`;
 	const saved = sessionStorage.getItem(SAVED_KEY);
 	if (saved && !current) {
 		current = { request: JSON.parse(saved) };
@@ -375,6 +487,15 @@ $("again").addEventListener("click", () => sendStart($("again")));
 $("cancel").addEventListener("click", cancelCall);
 $("recording").addEventListener("click", getRecording);
 $("fresh").addEventListener("click", startFresh);
+$("receive").addEventListener("click", toggleReceiving);
+$("answer").addEventListener("click", () => phone.answer());
+$("decline").addEventListener("click", () => phone.decline());
+$("hang-up").addEventListener("click", () => phone.hangUp());
+$("mute").addEventListener("click", () => setMuted($("mute").getAttribute("aria-pressed") !== "true"));
+$("staff-form").addEventListener("submit", (event) => {
+	event.preventDefault();
+	saveStaffPhone();
+});
 $("clear").addEventListener("click", () => {
 	$("replies").replaceChildren();
 	showIfEmpty();

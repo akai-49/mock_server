@@ -140,6 +140,49 @@ test("without a list any number can be typed, also with spaces", async () => {
 	assert.deepEqual([seen[0].body.phone, seen[0].body.agent_phone], ["+919999999999", "+12025550199"]);
 });
 
+const LOGIN = () => [200, '{"message":{"accepted":true,"token":"phone-token","expires_in":3600,"extra":"x"}}'];
+
+test("login gives only the token and its time", async () => {
+	const { port, seen } = await start(LOGIN);
+	const { status, body, text } = await ask(port, "/api/calls/login", { method: "POST", body: { agent_ref: "other", number: "+1" } });
+	assert.deepEqual([status, body], [200, { token: "phone-token", expires_in: 3600 }]);
+	assert.ok(seen[0].url.endsWith("api_v1.get_phone_login"));
+	assert.deepEqual(seen[0].body, { agent_ref: "test-lab", number: ENV.CALL_FROM_NUMBER });
+	for (const secret of [KEY, SECRET]) assert.ok(!text.includes(secret));
+});
+
+test("a refused login keeps the reason", async () => {
+	const { port } = await start(() => [503, '{"message":{"accepted":false,"code":"UNAVAILABLE","detail":"d"}}']);
+	const { status, body } = await ask(port, "/api/calls/login", { method: "POST", body: {} });
+	assert.deepEqual([status, body.code, body.token], [503, "UNAVAILABLE", undefined]);
+});
+
+test("login and the personal phone need the lab's own page", async () => {
+	const { port, seen } = await start(LOGIN);
+	for (const path of ["login", "staff"]) {
+		for (const headers of [{ "x-forwarded-for": "1.2.3.4" }, { origin: "https://evil.example" }, { "content-type": "text/plain" }]) {
+			assert.equal((await ask(port, `/api/calls/${path}`, { method: "POST", body: { phone: "" }, headers })).status, 403, path);
+		}
+		assert.equal((await ask(port, `/api/calls/${path}`)).status, 404, path);
+	}
+	assert.equal(seen.length, 0);
+});
+
+test("saving the personal phone sends save_staff, and an empty one removes it", async () => {
+	const { port, seen } = await start();
+	for (const phone of ["+91 98000-99104", "", "  "]) await ask(port, "/api/calls/staff", { method: "POST", body: { phone, agent_ref: "other" } });
+	assert.ok(seen.every((r) => r.url.endsWith("api_v1.save_staff")));
+	assert.deepEqual(seen.map((r) => r.body), ["+919800099104", "", ""].map((phone) => ({ agent_ref: "test-lab", phone })));
+});
+
+test("a wrong personal phone is not saved", async () => {
+	const { port, seen } = await start();
+	for (const [phone, status] of [["123", 400], [undefined, 400], [null, 400], [5, 400], ["+919999999999", 403]]) {
+		assert.equal((await ask(port, "/api/calls/staff", { method: "POST", body: { phone } })).status, status, String(phone));
+	}
+	assert.equal(seen.length, 0);
+});
+
 test("something that is not a phone number is never called", async () => {
 	for (const list of ["", ENV.ALLOWED_PHONES]) {
 		const { port, seen } = await start(undefined, { ALLOWED_PHONES: list });

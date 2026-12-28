@@ -1,4 +1,4 @@
-/* Copy of ai-calling-browser 0.1.0. Do not edit: see calling_check/README.md. */
+/* Copy of ai-calling-browser 0.2.0. Do not edit: see calling_check/README.md. */
 /**
  * The sound of a staff call in a web page. See section 6 of the AI Calling API guide.
  *
