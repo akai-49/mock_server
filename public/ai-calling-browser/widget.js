@@ -7,12 +7,14 @@
 import { receiveCalls } from "./incoming.js";
 import { startBrowserCall } from "./index.js";
 
-/** What a refresh must keep, in this tab only: `{receives, call}`. `call` has the secret address, until the call ends. */
+/** What a refresh must keep, in this tab only: `{receives, call}`. An outgoing `call` has its secret address, until the call ends. */
 const SAVED = "ai-calling-phone";
 const PLACE = "ai-calling-phone-place"; // where the person put the widget: {left, top, isSmall}
 const LOCK = "ai-calling-call-"; // + call ID. A copy of the tab also copies its storage
 const LOCK_WAIT_MS = 3000; // the browser frees the lock of the old page a moment after the refresh
 const SOUND_WAIT_MS = 500;
+const RING_AGAIN_MS = 20_000; // an incoming call rings again within this time, or it is over
+const LEAVING_MS = 2000; // the end of a call this soon after beforeunload comes from the closing page
 const NO_MICROPHONE = "The browser gave no microphone. Allow it for this page, then try again.";
 
 /** Read an object of this tab's storage. Broken or no storage gives an empty one. */
@@ -44,7 +46,7 @@ const refusal = (code, detail) => ({ accepted: false, code, detail });
  * @param {object} options As for mountPhone, and `onState`: gets the state to draw after each change.
  * @param {object} [lines] What carries the sound. Only a test gives others.
  */
-export function createPhone({ startCall, getLogin, onEvent = () => {}, onState = () => {}, workletUrl, loadPlivo }, lines = { startBrowserCall, receiveCalls }) {
+export function createPhone({ startCall, getLogin, cancelCall, onEvent = () => {}, onState = () => {}, workletUrl, loadPlivo }, lines = { startBrowserCall, receiveCalls }) {
 	/** The call that starts, rings or runs: {direction, call, phone, name, since}. `since`: when the talk began. */
 	let call = null;
 	/** The sound of the call, or null while there is none. */
@@ -53,7 +55,10 @@ export function createPhone({ startCall, getLogin, onEvent = () => {}, onState =
 	let incoming = null;
 	let isAsking = false; // for the microphone, to receive calls
 	let isDropped = false; // hung up before the call has a line
-	let isDeclining = false; // a call that came in during another one
+	let isDeclining = false; // a call that came in during another one, or that was hung up already
+	let hungUp = ""; // the last incoming call that was hung up here: its next ring was on its way
+	let leavingAt = 0;
+	let ringTimer;
 	let freeLock = () => {};
 	let state = { phase: "idle", who: "", since: 0, isMuted: false, isReceiving: false, canReceive: Boolean(getLogin), text: "", isBad: false };
 
@@ -82,6 +87,7 @@ export function createPhone({ startCall, getLogin, onEvent = () => {}, onState =
 	const close = (event, text = "", isBad = false) => {
 		const over = call;
 		call = line = null;
+		clearTimeout(ringTimer);
 		keep({ call: undefined });
 		freeLock();
 		show({ phase: "idle", who: "", since: 0, isMuted: false, text, isBad });
@@ -94,6 +100,19 @@ export function createPhone({ startCall, getLogin, onEvent = () => {}, onState =
 		keepInCall({ since: call.since });
 		show({ phase: "talking", since: call.since });
 		onEvent("connected", info(call));
+	};
+	/** Ask your server to end the other person's side. */
+	const cancel = async ({ call: id }) => {
+		try {
+			if (id) await cancelCall?.({ call: id });
+		} catch { /* the voice backend ends the call later */ }
+	};
+	/** Wait for the ring that brings an incoming call back. */
+	const awaitRing = () => {
+		line = null;
+		show({ phase: "rejoining", text: "", isBad: false });
+		clearTimeout(ringTimer);
+		ringTimer = setTimeout(() => close("ended", "The call ended."), RING_AGAIN_MS);
 	};
 
 	/** Be the only tab that has this call. False when another tab has it. */
@@ -115,7 +134,10 @@ export function createPhone({ startCall, getLogin, onEvent = () => {}, onState =
 			onEvent: (event) => {
 				if (call !== own) return;
 				if (event === "connected") connected();
-				else if (event === "lost") close("lost", "The sound connection was lost, so the call ends.", true);
+				else if (event === "lost") {
+					cancel(own);
+					close("lost", "The sound connection was lost, so the call ends.", true);
+				}
 				else close("ended", "The call ended.");
 			},
 		});
@@ -144,8 +166,13 @@ export function createPhone({ startCall, getLogin, onEvent = () => {}, onState =
 	};
 
 	const onIncoming = (event, { call: id = "", phone = "", error }) => {
+		const isIncoming = call?.direction === "incoming";
 		if (event === "ringing") {
-			if (call) { // the next person rings then
+			if (isIncoming && state.phase === "rejoining" && id === call.call) {
+				line = incoming;
+				return incoming.answer();
+			}
+			if (call || (id && id === hungUp)) { // the next person rings then
 				isDeclining = true;
 				incoming.decline();
 				isDeclining = false;
@@ -156,10 +183,27 @@ export function createPhone({ startCall, getLogin, onEvent = () => {}, onState =
 			return onEvent("ringing", info(call));
 		}
 		if (event === "ended") {
-			if (!isDeclining && call?.direction === "incoming") close("ended", "The call ended.");
+			if (isDeclining || !isIncoming) return;
+			const isLeaving = state.phase === "talking" && incoming.canRejoin() && call.call && Date.now() - leavingAt < LEAVING_MS;
+			if (isLeaving) awaitRing();
+			else if (state.phase === "rejoining") line = null; // it rings once more
+			else close("ended", "The call ended.");
 			return;
 		}
-		if (event === "connected") return call?.direction === "incoming" && connected();
+		if (event === "connected") {
+			if (!isIncoming) return;
+			if (state.phase === "rejoining") {
+				clearTimeout(ringTimer);
+				if (state.isMuted) line.setMuted(true);
+				show({ phase: "talking" });
+				return onEvent("rejoined", info(call));
+			}
+			connected();
+			if (!incoming.canRejoin() || !call.call) return;
+			keep({ call: { ...call } });
+			lock(call.call);
+			return;
+		}
 		const words = {
 			ready: "",
 			waiting: "Another tab receives the calls. This one takes over when you close it.",
@@ -207,8 +251,10 @@ export function createPhone({ startCall, getLogin, onEvent = () => {}, onState =
 					return answer.ws_url;
 				});
 			} catch (error) {
-				if (answer?.ws_url || answer?.accepted) close("lost", "This call has no sound, so it ends.", true);
-				else {
+				if (answer?.ws_url || answer?.accepted) {
+					cancel(call);
+					close("lost", "This call has no sound, so it ends.", true);
+				} else {
 					if (!isAsked) answer = refusal("NO_MICROPHONE", `${NO_MICROPHONE} Nobody was called.`);
 					answer ??= refusal("UNAVAILABLE", error?.message || "The call did not start.");
 					close("", answer.detail || "The call did not start.", true);
@@ -224,11 +270,19 @@ export function createPhone({ startCall, getLogin, onEvent = () => {}, onState =
 		hangUp: () => {
 			if (!call) return;
 			if (state.phase === "ringing") incoming.decline();
-			else if (line) line.hangUp();
+			else if (call.direction === "incoming") {
+				hungUp = call.call;
+				if (!line || incoming.canRejoin()) cancel(call); // else it would ring here again
+				if (line && state.phase === "talking") line.hangUp();
+				else close("ended", "The call ended.");
+			} else if (line) line.hangUp();
 			else if (state.phase === "starting") {
 				isDropped = true;
 				show({ text: "The call ends as soon as it has started." });
-			} else close("lost", "The call ends."); // a refresh without a microphone: only your server can end it now
+			} else { // a refresh without a microphone: only your server can end it now
+				cancel(call);
+				close("lost", "The call ends.");
+			}
 		},
 		setMuted: (isMuted) => {
 			if (!line) return;
@@ -240,11 +294,18 @@ export function createPhone({ startCall, getLogin, onEvent = () => {}, onState =
 		resume: () => (line ? unblock() : call && rejoin(read(SAVED).call?.ws_url)),
 		/** The browser brought the page back from its cache, where the sound of the call was closed. */
 		wake: () => {
+			if (incoming) { // it signed out when the page closed
+				incoming.stop();
+				incoming = null;
+				receive();
+			}
 			if (call?.direction !== "outgoing") return;
 			const { ws_url: address } = read(SAVED).call ?? {};
 			if (address) rejoin(address);
 			else close("ended", "The call ended.");
 		},
+		/** The page closes, or asks whether it may. */
+		leave: () => { leavingAt = Date.now(); },
 		receive,
 		stopReceiving,
 		remove: () => {
@@ -256,7 +317,11 @@ export function createPhone({ startCall, getLogin, onEvent = () => {}, onState =
 	/** Bring back what the page had before a refresh. */
 	const restore = async () => {
 		const { call: before, receives } = read(SAVED);
-		if (before?.ws_url) {
+		if (before?.direction === "incoming") {
+			open(before, "rejoining");
+			if (await lock(before.call)) awaitRing();
+			else close("");
+		} else if (before?.ws_url) {
 			const { ws_url: address, ...own } = before;
 			open(own, "rejoining");
 			if (await lock(own.call)) {
@@ -373,10 +438,12 @@ function makeMovable(host, handle, keepPlace) {
  * @param {object} options
  * @param {(request: object) => Promise<object>} options.startCall Asks YOUR server for `start_call` with `mode`
  *   `staff_browser`. Returns the whole answer of the API. Its `ws_url` is secret: do not log it.
- * @param {() => Promise<{token: string, expires_in: number}>} [options.getLogin] Asks YOUR server for `get_phone_login`.
+ * @param {() => Promise<{token: string, expires_in: number, can_rejoin?: boolean}>} [options.getLogin] Asks YOUR server
+ *   for `get_phone_login`, with `can_rejoin` true. Then an incoming call comes back after a refresh.
  *   Without it, the phone receives no calls.
- * @param {(event: string, info: object) => void} [options.onEvent] What happens to a call. After `lost`, send
- *   `cancel_call` from your server.
+ * @param {(info: {call: string}) => Promise<unknown>} [options.cancelCall] Asks YOUR server for `cancel_call`, when the
+ *   sound broke or the person hangs up an incoming call.
+ * @param {(event: string, info: object) => void} [options.onEvent] What happens to a call.
  * @param {string} [options.workletUrl] Address of mic-worklet.js, when your Content-Security-Policy forbids blob: scripts.
  * @param {() => Promise<Function>} [options.loadPlivo] Gives the class of `plivo-browser-sdk`, for a page without a bundler.
  * @returns {{call: (request: object) => Promise<object>, hangUp: () => void, remove: () => void}}
@@ -432,6 +499,7 @@ export function mountPhone(options) {
 		if (hadFocus?.hidden) (phase === "talking" ? end : small).focus();
 	};
 	const phone = createPhone({ ...options, onState: draw });
+	window.addEventListener("beforeunload", phone.leave); // before the one of the Plivo SDK, which ends its side there
 
 	small.addEventListener("click", () => {
 		setSmall(!isSmall);
@@ -465,6 +533,7 @@ export function mountPhone(options) {
 			observer.disconnect();
 			window.removeEventListener("resize", onResize);
 			window.removeEventListener("pageshow", onShow);
+			window.removeEventListener("beforeunload", phone.leave);
 			host.remove();
 		},
 	};

@@ -318,7 +318,6 @@ async function getLogin() {
 function onPhone(event, info) {
 	if (["ended", "lost"].includes(event)) phoneCall = "";
 	else if (info.call) phoneCall = info.call;
-	if (event === "lost") ask("cancel", { call: info.call }); // the person can still be on the line
 	if (info.direction !== "incoming") return;
 	if (event === "ringing") addCall(info.call, `Incoming, ${info.phone || "unknown number"}`);
 	if (event === "ended" && info.call) readIncoming(info.call);
@@ -329,6 +328,7 @@ function showPhone() {
 	phone ??= mountPhone({
 		startCall: async (request) => (await ask("start", request)).body,
 		getLogin,
+		cancelCall: ({ call }) => ask("cancel", { call }),
 		onEvent: onPhone,
 		workletUrl: "/ai-calling-browser/mic-worklet.js", // the policy of this page forbids blob:
 		loadPlivo,

@@ -98,10 +98,10 @@ The phone floats at the bottom right of the Calls page. Browser calls and incomi
 head and make it small.
 
 - To receive calls, open the phone and select **Receive calls**.
-- **You can refresh the page during a browser call.** The phone joins the call again after a moment. If the browser gives no
+- **You can refresh the page during a call, outgoing or incoming.** The phone joins the call again after a moment. If the browser gives no
   sound at once, select **Continue the call**.
-- A refresh ends an incoming call. The phone receives new calls again by itself.
-- The voice backend needs a version that holds a call during a refresh. With an older one, a refresh ends the call.
+- An incoming call rings again in the same browser, and the phone answers it by itself.
+- The voice backend and the site need a version that keeps a call during a refresh. With an older one, a refresh ends the call.
 
 ## Notes
 
