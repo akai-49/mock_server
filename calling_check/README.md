@@ -100,7 +100,8 @@ head and make it small.
 - To receive calls, open the phone and select **Receive calls**.
 - **You can refresh the page during a call, outgoing or incoming.** The phone joins the call again after a moment. If the browser gives no
   sound at once, select **Continue the call**.
-- An incoming call rings again in the same browser, and the phone answers it by itself.
+- An incoming call rings again in the same browser, and the phone answers it by itself. If you had not answered yet,
+  the phone shows **Answer** and **Decline** again.
 - The voice backend and the site need a version that keeps a call during a refresh. With an older one, a refresh ends the call.
 
 ## Notes

@@ -107,10 +107,10 @@ export function createPhone({ startCall, getLogin, cancelCall, onEvent = () => {
 			if (id) await cancelCall?.({ call: id });
 		} catch { /* the voice backend ends the call later */ }
 	};
-	/** Wait for the ring that brings an incoming call back. */
-	const awaitRing = () => {
+	/** Wait for the ring that brings an incoming call back. In the phase "rejoining", it is answered then. */
+	const awaitRing = (phase = "rejoining") => {
 		line = null;
-		show({ phase: "rejoining", text: "", isBad: false });
+		show({ phase, text: "", isBad: false });
 		clearTimeout(ringTimer);
 		ringTimer = setTimeout(() => close("ended", "The call ended."), RING_AGAIN_MS);
 	};
@@ -168,9 +168,11 @@ export function createPhone({ startCall, getLogin, cancelCall, onEvent = () => {
 	const onIncoming = (event, { call: id = "", phone = "", error }) => {
 		const isIncoming = call?.direction === "incoming";
 		if (event === "ringing") {
-			if (isIncoming && state.phase === "rejoining" && id === call.call) {
+			if (isIncoming && !line && id === call.call) {
 				line = incoming;
-				return incoming.answer();
+				if (state.phase === "rejoining") incoming.answer();
+				else clearTimeout(ringTimer);
+				return;
 			}
 			if (call || (id && id === hungUp)) { // the next person rings then
 				isDeclining = true;
@@ -180,29 +182,29 @@ export function createPhone({ startCall, getLogin, cancelCall, onEvent = () => {
 			}
 			open({ direction: "incoming", call: id, phone, name: "", since: 0 }, "ringing");
 			line = incoming;
+			if (id && incoming.canRejoin()) {
+				keep({ call: { ...call } });
+				lock(id);
+			}
 			return onEvent("ringing", info(call));
 		}
 		if (event === "ended") {
 			if (isDeclining || !isIncoming) return;
-			const isLeaving = state.phase === "talking" && incoming.canRejoin() && call.call && Date.now() - leavingAt < LEAVING_MS;
-			if (isLeaving) awaitRing();
+			const isLeaving = incoming.canRejoin() && call.call && Date.now() - leavingAt < LEAVING_MS;
+			if (isLeaving && state.phase !== "rejoining") awaitRing(state.phase === "ringing" ? "ringing" : "rejoining");
 			else if (state.phase === "rejoining") line = null; // it rings once more
 			else close("ended", "The call ended.");
 			return;
 		}
 		if (event === "connected") {
 			if (!isIncoming) return;
-			if (state.phase === "rejoining") {
-				clearTimeout(ringTimer);
+			clearTimeout(ringTimer);
+			if (call.since) {
 				if (state.isMuted) line.setMuted(true);
 				show({ phase: "talking" });
 				return onEvent("rejoined", info(call));
 			}
-			connected();
-			if (!incoming.canRejoin() || !call.call) return;
-			keep({ call: { ...call } });
-			lock(call.call);
-			return;
+			return connected();
 		}
 		const words = {
 			ready: "",
@@ -265,11 +267,19 @@ export function createPhone({ startCall, getLogin, cancelCall, onEvent = () => {
 			else if (line) show({ phase: phaseOf(call) });
 			return withoutSecret(answer);
 		},
-		answer: () => state.phase === "ringing" && incoming.answer(),
+		answer: () => {
+			if (state.phase !== "ringing") return;
+			if (line) incoming.answer();
+			else awaitRing(); // after a refresh: it is answered when it rings here again
+		},
 		/** End the call, or decline the one that rings. */
 		hangUp: () => {
 			if (!call) return;
-			if (state.phase === "ringing") incoming.decline();
+			if (state.phase === "ringing" && line) incoming.decline();
+			else if (state.phase === "ringing") { // after a refresh: it is declined when it rings here again
+				hungUp = call.call;
+				close("ended");
+			}
 			else if (call.direction === "incoming") {
 				hungUp = call.call;
 				if (!line || incoming.canRejoin()) cancel(call); // else it would ring here again
@@ -318,9 +328,12 @@ export function createPhone({ startCall, getLogin, cancelCall, onEvent = () => {
 	const restore = async () => {
 		const { call: before, receives } = read(SAVED);
 		if (before?.direction === "incoming") {
-			open(before, "rejoining");
-			if (await lock(before.call)) awaitRing();
-			else close("");
+			const phase = before.since ? "rejoining" : "ringing";
+			open(before, phase);
+			if (await lock(before.call)) {
+				awaitRing(phase);
+				if (!before.since) onEvent("ringing", info(call));
+			} else close("");
 		} else if (before?.ws_url) {
 			const { ws_url: address, ...own } = before;
 			open(own, "rejoining");
