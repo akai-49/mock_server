@@ -20,7 +20,9 @@ const SETTINGS = {
 	CALL_READ_EVERY_SECONDS: "",
 };
 const START = { mode: "ai", phone: PHONE, external_ref: "APP-1", idempotency_key: "k1" };
-const ROUTES = [["GET", "webhooks"], ["GET", "get?call=c1"], ["GET", "recording?call=c1"], ["POST", "start", START], ["POST", "cancel", { call: "c1" }], ["POST", "login", {}], ["POST", "staff", { phone: "" }]];
+const ROUTES = [["GET", "webhooks"], ["GET", "get?call=c1"], ["GET", "recording?call=c1"], ["POST", "start", START], ["POST", "cancel", { call: "c1" }], ["POST", "login", {}], ["POST", "staff", { phone: "" }],
+	["GET", "notes?call=c1"], ["GET", "due-notes"], ["GET", "note-file?call=c1&note_ref=n1&file=f1"], ["POST", "note", { call: "c1", note_ref: "n1", text: "t" }],
+	["POST", "note-delete", { call: "c1", note_ref: "n1" }], ["POST", "note-file", { call: "c1", note_ref: "n1", file_name: "a.txt", content: "QQ==" }], ["POST", "note-file-delete", { call: "c1", note_ref: "n1", file: "f1" }]];
 const open = [];
 
 afterEach(async () => {
@@ -117,6 +119,15 @@ test("reading, cancelling and the recording go to the API", async () => {
 	await ask("GET", "recording?call=c1", { cookie });
 	await ask("POST", "cancel", { body: { call: "c1" }, cookie });
 	assert.deepEqual(seen.map(({ method, url }) => `${method} ${url.split("api_v1.")[1]}`), ["GET get_call?idempotency_key=k+1", "GET get_recording_url?call=c1", "POST cancel_call"]);
+});
+
+test("every route of the notes reaches the API, with the staff ID of the settings", async () => {
+	const seen = await setUp();
+	const { cookie } = await save({ CALL_STAFF_ID: "desk-1" });
+	for (const [method, path, body] of ROUTES.slice(7)) assert.equal((await ask(method, path, { body, cookie })).status, 200, path);
+	assert.deepEqual(seen.map(({ url }) => url.split("api_v1.")[1].split("?")[0]), ["get_notes", "get_due_notes", "get_note_file", "save_note", "delete_note", "add_note_file", "delete_note_file"]);
+	assert.ok(seen[1].url.endsWith("agent_ref=desk-1"));
+	assert.equal(seen[3].body.agent_ref, "desk-1");
 });
 
 test("a phone outside the list, or a wrong body, is refused before the site is asked", async () => {

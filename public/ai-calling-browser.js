@@ -1,4 +1,4 @@
-/* Copy of ai-calling-browser 0.2.0. Do not edit: see calling_check/README.md. */
+/* Copy of ai-calling-browser 0.3.0. Do not edit: see calling_check/README.md. */
 /**
  * The sound of a staff call in a web page. See section 6 of the AI Calling API guide.
  *
@@ -185,6 +185,7 @@ export async function startBrowserCall({ getAddress, onEvent = () => {}, worklet
 		if (isOver) return;
 		isOver = true;
 		window.removeEventListener("pagehide", hangUp);
+		window.removeEventListener("beforeunload", askFirst);
 		sound.close();
 		onEvent(event);
 	};
@@ -201,6 +202,8 @@ export async function startBrowserCall({ getAddress, onEvent = () => {}, worklet
 		finish(event);
 	};
 	const hangUp = () => end("ended");
+	/** Let the browser ask before the page closes: that ends the call. */
+	const askFirst = (event) => event.preventDefault();
 
 	socket.addEventListener("message", ({ data }) => {
 		if (isOver) return;
@@ -217,6 +220,7 @@ export async function startBrowserCall({ getAddress, onEvent = () => {}, worklet
 	});
 	socket.addEventListener("close", () => finish("lost"));
 	window.addEventListener("pagehide", hangUp);
+	window.addEventListener("beforeunload", askFirst);
 	sound.track.addEventListener("ended", () => end("lost"));
 	sound.node.port.onmessage = ({ data }) => {
 		if (socket.readyState !== WebSocket.OPEN) return;

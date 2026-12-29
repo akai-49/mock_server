@@ -8,6 +8,7 @@ const read = (name) => fs.readFileSync(new URL(`../public/${name}`, import.meta.
 const lab = read("index.html");
 const otp = read("otp.html");
 const calls = read("calls.html");
+const phone = read("phone.html");
 
 test("the sidebar lists every feature once, in groups", () => {
 	assert.deepEqual(
@@ -54,24 +55,31 @@ test("every ID that a script reads is on its page", () => {
 		for (const id of reads(name)) assert.ok(lab.includes(`id="${id}"`) || elsewhere.has(id), `${name}: ${id}`);
 	}
 	const labOnly = new Set(["event-column", "workspace", "script-feedback", "strip"]);
-	for (const [html, script] of [[otp, "otp.js"], [calls, "calls.js"]]) {
+	for (const [html, script] of [[otp, "otp.js"], [calls, "calls.js"], [calls, "notes.js"]]) {
 		for (const name of [script, "shell.js"]) {
 			for (const id of reads(name)) assert.ok(html.includes(`id="${id}"`) || labOnly.has(id), `${name}: ${id}`);
 		}
 	}
+	for (const id of reads("phone.js")) assert.ok(phone.includes(`id="${id}"`), `phone.js: ${id}`);
 });
 
 test("a pasted pixel can't run where a phone number or a code is used", () => {
-	for (const html of [otp, calls]) {
+	for (const html of [otp, calls, phone]) {
 		assert.match(html, /http-equiv="Content-Security-Policy" content="default-src 'self'/);
 		assert.doesNotMatch(html, /<script(?![^>]*\ssrc=)/, "inline script");
 		assert.doesNotMatch(html, /(?:src|href)="(?:https?:)?\/\//, "another host");
 	}
-	assert.doesNotMatch(read("otp.js") + read("calls.js") + read("shell.js"), /meta_pixel_custom_script|fbq|app\.js/);
+	assert.doesNotMatch(read("otp.js") + read("calls.js") + read("notes.js") + read("phone.js") + read("shell.js"), /meta_pixel_custom_script|fbq|app\.js/);
+});
+
+test("the sound of a call is only in the phone window, so a refresh of the Calls page ends no call", () => {
+	assert.doesNotMatch(read("calls.js"), /startBrowserCall|receiveCalls/);
+	assert.match(read("phone.js"), /startBrowserCall[\s\S]*receiveCalls/);
+	assert.doesNotMatch(read("phone.js"), /report\([^)]*ws_url/); // it is secret, and every page of the site hears a report
 });
 
 test("form fields have a label", () => {
-	for (const [name, html] of Object.entries({ lab, otp, calls })) {
+	for (const [name, html] of Object.entries({ lab, otp, calls, phone })) {
 		for (const [tag] of html.matchAll(/<(?:input|select|textarea)\b[^>]*>/g)) {
 			const id = tag.match(/\sid="([^"]+)"/)?.[1];
 			const wrapped = /type="(?:radio|checkbox)"/.test(tag);
@@ -81,7 +89,7 @@ test("form fields have a label", () => {
 });
 
 test("all documents set the theme before they are drawn, and load nothing from other hosts", () => {
-	for (const [name, html] of Object.entries({ lab, otp, calls })) {
+	for (const [name, html] of Object.entries({ lab, otp, calls, phone })) {
 		assert.ok(html.indexOf('src="/theme.js"') < html.indexOf('href="/styles.css"'), name);
 	}
 	const fonts = [...read("styles.css").matchAll(/url\("([^"]+)"\)/g)].map((m) => m[1]);

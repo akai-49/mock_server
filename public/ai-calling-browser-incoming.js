@@ -1,4 +1,4 @@
-/* Copy of ai-calling-browser 0.2.0, incoming.js. Do not edit: see calling_check/README.md. */
+/* Copy of ai-calling-browser 0.3.0, incoming.js. Do not edit: see calling_check/README.md. */
 /**
  * Incoming calls in a web page: it rings, and your staff member answers here. See section 8 of the AI Calling API guide.
  *
@@ -73,7 +73,7 @@ export async function receiveCalls({ getLogin, onEvent, Plivo }) {
 	/** Load the Plivo SDK and follow its events. */
 	const makeClient = async () => {
 		const Sdk = Plivo ?? (await import("plivo-browser-sdk")).default;
-		const made = new Sdk({ debug: "ERROR", permOnClick: true, allowMultipleIncomingCalls: false }).client;
+		const made = new Sdk({ debug: "ERROR", permOnClick: true, allowMultipleIncomingCalls: false, closeProtection: true }).client;
 		made.on("onLogin", () => {
 			if (isReady || isStopped) return; // a renewal is no news
 			isReady = true;

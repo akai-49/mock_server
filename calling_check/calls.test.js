@@ -183,6 +183,63 @@ test("a wrong personal phone is not saved", async () => {
 	assert.equal(seen.length, 0);
 });
 
+const NOTE = { call: "c1", note_ref: "n1", text: "Wants 40 kg <b>", title: "T", tags: ["a b"], remind_at: "2027-01-05T10:00:00Z" };
+const NOTE_POSTS = [
+	["note", "save_note", NOTE, { agent_ref: "test-lab" }],
+	["note-delete", "delete_note", { call: "c1", note_ref: "n1" }, {}],
+	["note-file", "add_note_file", { call: "c1", note_ref: "n1", file_name: "a.pdf", content: "QQ==" }, {}],
+	["note-file-delete", "delete_note_file", { call: "c1", note_ref: "n1", file: "f1" }, {}],
+];
+
+test("each note route sends its own fields, and the staff ID comes from the settings", async () => {
+	const { port, seen } = await start();
+	for (const [path, , fields] of NOTE_POSTS) {
+		const { status } = await ask(port, `/api/calls/${path}`, { method: "POST", body: { ...fields, agent_ref: "other", api_user: "x" } });
+		assert.equal(status, 200, path);
+	}
+	assert.deepEqual(seen.map((r) => [r.method, r.url.split("api_v1.")[1], r.body]), NOTE_POSTS.map(([, name, fields, more]) => ["POST", name, { ...fields, ...more }]));
+	assert.ok(seen.every((r) => r.auth === `token ${KEY}:${SECRET}`));
+});
+
+test("a title, tags or reminder that is not sent stays out, and an empty one is sent", async () => {
+	const { port, seen } = await start();
+	await ask(port, "/api/calls/note", { method: "POST", body: { call: "c1", note_ref: "n1", text: "t" } });
+	await ask(port, "/api/calls/note", { method: "POST", body: { call: "c1", note_ref: "n1", text: "t", title: "", tags: [], remind_at: "" } });
+	assert.deepEqual(Object.keys(seen[0].body).sort(), ["agent_ref", "call", "note_ref", "text"]);
+	assert.deepEqual([seen[1].body.title, seen[1].body.tags, seen[1].body.remind_at], ["", [], ""]);
+});
+
+test("notes, due notes and a file are read from the API", async () => {
+	const { port, seen } = await start(() => [200, '{"message":{"notes":[],"has_more":false}}'], { CALL_STAFF_ID: "desk 1&x" });
+	assert.deepEqual((await ask(port, "/api/calls/notes?call=c%201")).body, { notes: [], has_more: false });
+	await ask(port, "/api/calls/due-notes?agent_ref=other");
+	await ask(port, "/api/calls/note-file?call=c1&note_ref=n1&file=f1");
+	assert.deepEqual(seen.map((r) => r.url.split("api_v1.")[1]), ["get_notes?call=c+1", "get_due_notes?agent_ref=desk+1%26x", "get_note_file?call=c1&note_ref=n1&file=f1"]);
+});
+
+test("a file of 3 MB passes, a bigger request and a long note do not", async () => {
+	const { port, seen } = await start();
+	const file = (bytes) => ({ call: "c1", note_ref: "n1", file_name: "a.txt", content: Buffer.alloc(bytes, "a").toString("base64") });
+	assert.equal((await ask(port, "/api/calls/note-file", { method: "POST", body: file(3 * 1024 * 1024) })).status, 200);
+	assert.equal(seen[0].body.content.length, 4 * 1024 * 1024);
+	assert.equal((await ask(port, "/api/calls/note-file", { method: "POST", body: file(4 * 1024 * 1024) })).status, 400);
+	assert.equal((await ask(port, "/api/calls/note", { method: "POST", body: { ...NOTE, text: "a".repeat(70 * 1024) } })).status, 400);
+	assert.equal(seen.length, 1);
+});
+
+test("the note routes need the lab's own page", async () => {
+	const { port, seen } = await start();
+	for (const [path, , body] of NOTE_POSTS) {
+		for (const headers of [{ "x-forwarded-for": "1.2.3.4" }, { origin: "https://evil.example" }, { "content-type": "text/plain" }]) {
+			assert.equal((await ask(port, `/api/calls/${path}`, { method: "POST", body, headers })).status, 403, path);
+		}
+	}
+	for (const path of ["notes?call=c1", "due-notes", "note-file?file=f"]) {
+		assert.equal((await ask(port, `/api/calls/${path}`, { headers: { "x-forwarded-for": "1.2.3.4" } })).status, 403, path);
+	}
+	assert.equal(seen.length, 0);
+});
+
 test("something that is not a phone number is never called", async () => {
 	for (const list of ["", ENV.ALLOWED_PHONES]) {
 		const { port, seen } = await start(undefined, { ALLOWED_PHONES: list });

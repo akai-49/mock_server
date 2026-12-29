@@ -17,10 +17,21 @@ const MAX_SITE_TIMEOUT_SECONDS = 55; // less than maxDuration in api/[...path].j
 const READ_EVERY_SECONDS = 3;
 const MAX_READ_EVERY_SECONDS = 60;
 const MAX_BODY_BYTES = 64 * 1024; // 30 questions with their descriptions
+const MAX_NOTE_FILE_BYTES = 3 * 1024 * 1024; // Vercel takes requests up to 4.5 MB, and base64 adds a third
 const MAX_WEBHOOK_AGE_MS = 5 * 60_000;
 const WEBHOOKS_KEPT = 50;
 const STAFF_ID = "test-lab"; // the staff member's ID in this application, if CALL_STAFF_ID is not set
 const START_FIELDS = ["mode", "phone", "name", "external_ref", "idempotency_key"];
+
+/** The routes that read from the API as they are: the API method of each. */
+const READS = { "GET get": "get_call", "GET recording": "get_recording_url", "GET notes": "get_notes", "GET note-file": "get_note_file" };
+/** The routes that change a note: the API method, and the fields that the page may send. */
+const NOTE_ROUTES = {
+	"POST note": ["save_note", ["call", "note_ref", "text", "title", "tags", "remind_at"]],
+	"POST note-delete": ["delete_note", ["call", "note_ref"]],
+	"POST note-file": ["add_note_file", ["call", "note_ref", "file_name", "content"]],
+	"POST note-file-delete": ["delete_note_file", ["call", "note_ref", "file"]],
+};
 
 /** An answer in the shape of the API's own errors. */
 export function refusal(status, code, detail, field) {
@@ -171,6 +182,13 @@ function saveStaff(config, { phone: typed }) {
 	return problem ?? askSite(config, "POST", "save_staff", { agent_ref: config.staffId, phone });
 }
 
+/** Change a note. It belongs to the staff member of the settings. */
+function changeNote(config, route, fields) {
+	const [method, names] = NOTE_ROUTES[route];
+	const sent = Object.fromEntries(names.map((name) => [name, fields[name]])); // JSON leaves out what the page did not send
+	return askSite(config, "POST", method, method === "save_note" ? { ...sent, agent_ref: config.staffId } : sent);
+}
+
 /** Whether a webhook message is from MSuite and new: section 7 of the API guide. */
 function isFromMsuite(secret, timestamp = "", rawBody, signature = "") {
 	if (!/^\d+$/.test(timestamp) || Math.abs(Date.now() - Number(timestamp)) > MAX_WEBHOOK_AGE_MS) return false;
@@ -210,19 +228,21 @@ function describe(config) {
  * Answer a request of the page itself. The caller has checked that the page may ask.
  *
  * @param {object} config Settings from `readCallConfig`.
- * @param {{route: string, query: URLSearchParams, headers: object, readFields: () => Promise<object|null>}} request
+ * @param {{route: string, query: URLSearchParams, headers: object, readFields: (maxBytes?: number) => Promise<object|null>}} request
  *   `route` is the method and the path after /api/calls/, such as "POST start".
  * @returns {Promise<{status: number, body: object}>} The answer.
  */
 export async function answerRoute(config, { route, query, headers, readFields }) {
 	if (route === "GET config") return { status: 200, body: describe(config) };
 	if (route === "GET webhooks") return { status: 200, body: { webhooks: config.webhooks } };
-	if (route === "GET get") return askSite(config, "GET", `get_call?${query}`);
-	if (route === "GET recording") return askSite(config, "GET", `get_recording_url?${query}`);
-	if (!["POST start", "POST cancel", "POST login", "POST staff"].includes(route)) return NOTHING;
+	if (route === "GET due-notes") return askSite(config, "GET", `get_due_notes?${new URLSearchParams({ agent_ref: config.staffId })}`);
+	if (Object.hasOwn(READS, route)) return askSite(config, "GET", `${READS[route]}?${query}`);
+	const isNote = Object.hasOwn(NOTE_ROUTES, route);
+	if (!isNote && !["POST start", "POST cancel", "POST login", "POST staff"].includes(route)) return NOTHING;
 	if (!isJson({ headers })) return refusal(403, "FORBIDDEN", "Send JSON.");
-	const fields = await readFields();
+	const fields = await readFields(route === "POST note-file" ? Math.ceil((MAX_NOTE_FILE_BYTES * 4) / 3) + MAX_BODY_BYTES : undefined);
 	if (!fields || typeof fields !== "object" || Array.isArray(fields)) return refusal(400, "BAD_REQUEST", "Send a JSON object.");
+	if (isNote) return changeNote(config, route, fields);
 	if (route === "POST start") return startCall(config, fields);
 	if (route === "POST login") return getLogin(config);
 	if (route === "POST staff") return saveStaff(config, fields);
@@ -244,6 +264,6 @@ export async function handleCalls(config, request) {
 	if (!isFromOurPage(request)) return refusal(403, "FORBIDDEN", "Only the lab's own page, on this computer, may ask.");
 	const route = `${request.method} ${url.pathname.slice("/api/calls/".length)}`;
 	if (!config) return route === "GET config" ? { status: 200, body: { configured: false } } : NOTHING;
-	const readFields = async () => parseObject(await readBytes(request, MAX_BODY_BYTES));
+	const readFields = async (maxBytes = MAX_BODY_BYTES) => parseObject(await readBytes(request, maxBytes));
 	return answerRoute(config, { route, query: url.searchParams, headers: request.headers, readFields });
 }
