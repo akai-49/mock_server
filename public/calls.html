@@ -55,6 +55,7 @@
 <div class="work">
 <header class="page-head"><h1 tabindex="-1">Calls</h1><p class="lead">Call a person through MSuite, the way an outside application does.</p></header>
 <p id="mode-note" class="mode-note"></p>
+<section id="due" class="mode-note" aria-labelledby="due-title" hidden><h2 id="due-title">Reminders</h2><ol id="due-list"></ol></section>
 <div id="settings-bar" class="actions block-head" hidden><button id="change-settings" type="button">Change the settings</button></div>
 
 <form id="start" novalidate>
@@ -81,6 +82,25 @@
 <p id="recording-place" hidden><a id="recording-link" target="_blank" rel="noopener noreferrer">Play the recording</a></p>
 </section>
 <p id="news" class="feedback" role="status"></p>
+
+<section id="notes" class="otp-done incoming" aria-labelledby="notes-title" hidden>
+<div class="block-head"><h2 id="notes-title" tabindex="-1">Notes</h2></div>
+<div class="field"><label for="note-call">Call</label><select id="note-call"></select></div>
+<form id="note-form" novalidate>
+<h3 id="note-form-title">New note</h3>
+<div class="field"><label for="note-title">Title</label><input id="note-title" type="text" maxlength="140" autocomplete="off" /></div>
+<div class="field"><label for="note-text">Note</label><textarea id="note-text" rows="4"></textarea></div>
+<div class="fields">
+<div class="field"><label for="note-tags">Tags</label><input id="note-tags" type="text" autocomplete="off" aria-describedby="note-tags-hint" /><p id="note-tags-hint" class="hint">With a comma between two tags.</p></div>
+<div class="field"><label for="note-remind">Remind me at</label><input id="note-remind" type="datetime-local" /></div>
+</div>
+<div class="field"><label for="note-file">File</label><input id="note-file" type="file" accept=".pdf,.png,.gif,.jpg,.jpeg,.txt,.csv,.docx,.xlsx" aria-describedby="note-file-hint" /><p id="note-file-hint" class="hint">A PDF, a picture, a text, a Word or an Excel file, up to 3 MB.</p></div>
+<div class="actions"><button id="save-note" class="primary">Save the note</button><button id="clear-note" type="button">Empty the form</button></div>
+</form>
+<p id="notes-news" class="feedback" role="status"></p>
+<p id="no-notes" class="empty" hidden>No notes on this call.</p>
+<ol id="note-list" aria-label="Notes on this call"></ol>
+</section>
 
 <section id="incoming" class="otp-done incoming" aria-labelledby="incoming-title">
 <div class="block-head"><h2 id="incoming-title">Phone window</h2><button id="open-phone" type="button">Open the phone</button></div>

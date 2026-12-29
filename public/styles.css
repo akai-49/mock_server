@@ -159,6 +159,7 @@ select {
 }
 input[readonly] { background: var(--cell); font: var(--mono); }
 textarea { padding: 12px 14px; resize: vertical; }
+input[type="file"], input[type="datetime-local"] { padding: 10px 14px; line-height: 24px; }
 textarea.code { font: var(--mono); background: var(--code); }
 input[type="radio"], input[type="checkbox"] { width: 18px; height: 18px; margin: 0; flex: none; accent-color: var(--act); }
 input[aria-invalid="true"] { border-color: var(--bad) !important; box-shadow: inset 0 0 0 1px var(--bad); }
@@ -314,6 +315,7 @@ td small { display: block; font-size: 14px; color: var(--soft); }
 .reply-head b { font-weight: 700; }
 .reply-head span { margin-left: auto; font: var(--mono); color: var(--soft); }
 .reply p { margin: 4px 0 10px; color: var(--soft); overflow-wrap: anywhere; }
+.reply .note-text { white-space: pre-wrap; }
 .reply-time { display: grid; grid-template-columns: minmax(0, 1fr) 56px; align-items: center; gap: 12px; font: var(--mono); text-align: right; }
 .reply-time i { height: 8px; border-radius: 4px; background: linear-gradient(currentColor, currentColor) 0 0 / var(--took) 100% no-repeat, var(--line); }
 .otp-limits { padding-top: 16px; border-top: 1px solid var(--line); font-size: 15px; color: var(--soft); }

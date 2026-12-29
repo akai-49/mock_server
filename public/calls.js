@@ -4,6 +4,7 @@
  */
 import { connectPhone } from "./ai-calling-browser-window.js";
 import { ask } from "./calls-api.js";
+import { addCall, startNotes } from "./notes.js";
 import { initShell } from "./shell.js";
 
 const $ = (id) => document.getElementById(id);
@@ -28,6 +29,7 @@ let nextRead = 0;
 let lab = {};
 /** The start that waits for the phone window: `{key, resolve}`, or null. */
 let phoneAnswer = null;
+let hasNotes = false;
 
 /** An element with a text. */
 const make = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
@@ -117,6 +119,7 @@ function typedQuestions() {
 /** Show what is known about the open call. */
 function showCall() {
 	const { state = {}, id, request } = current;
+	addCall(id, `${request.external_ref}, ${request.phone}`);
 	const isFinal = FINAL.includes(state.status);
 	const facts = [
 		["Status", state.status ?? "No answer yet"],
@@ -318,7 +321,10 @@ function openPhone() {
 
 /** Show what the phone window reports. After a refresh of this page, its last report comes again. */
 function onPhone(event, info) {
-	if (event === "state") sayIn("phone-news", info.text, info.isBad);
+	if (event === "state") {
+		sayIn("phone-news", info.text, info.isBad);
+		addCall(info.call, `Incoming, ${info.phone || "unknown number"}`);
+	}
 	if (event === "closed") {
 		sayIn("phone-news", "The phone window is closed. No call rings there.");
 		phoneAnswer?.resolve({ failed: "The phone window was closed. If the call started, it ends by itself." });
@@ -374,6 +380,8 @@ async function start() {
 	if (!lab.can_ask_ai && mode() === "ai") document.querySelector("[value=staff_phone]").checked = true;
 	showFields();
 	$("staff-phone-hint").textContent = `Of the staff member ${lab.staff_id}. It rings when nobody answers in a browser. Empty: removes it.`;
+	if (!hasNotes) startNotes();
+	hasNotes = true;
 	const saved = sessionStorage.getItem(SAVED_KEY);
 	if (saved && !current) {
 		current = { request: JSON.parse(saved) };

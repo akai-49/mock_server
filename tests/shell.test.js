@@ -55,7 +55,7 @@ test("every ID that a script reads is on its page", () => {
 		for (const id of reads(name)) assert.ok(lab.includes(`id="${id}"`) || elsewhere.has(id), `${name}: ${id}`);
 	}
 	const labOnly = new Set(["event-column", "workspace", "script-feedback", "strip"]);
-	for (const [html, script] of [[otp, "otp.js"], [calls, "calls.js"]]) {
+	for (const [html, script] of [[otp, "otp.js"], [calls, "calls.js"], [calls, "notes.js"]]) {
 		for (const name of [script, "shell.js"]) {
 			for (const id of reads(name)) assert.ok(html.includes(`id="${id}"`) || labOnly.has(id), `${name}: ${id}`);
 		}
@@ -69,7 +69,7 @@ test("a pasted pixel can't run where a phone number or a code is used", () => {
 		assert.doesNotMatch(html, /<script(?![^>]*\ssrc=)/, "inline script");
 		assert.doesNotMatch(html, /(?:src|href)="(?:https?:)?\/\//, "another host");
 	}
-	assert.doesNotMatch(read("otp.js") + read("calls.js") + read("phone.js") + read("shell.js"), /meta_pixel_custom_script|fbq|app\.js/);
+	assert.doesNotMatch(read("otp.js") + read("calls.js") + read("notes.js") + read("phone.js") + read("shell.js"), /meta_pixel_custom_script|fbq|app\.js/);
 });
 
 test("the sound of a call is only in the phone window, so a refresh of the Calls page ends no call", () => {

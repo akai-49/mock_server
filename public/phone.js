@@ -2,7 +2,7 @@
  * The phone window of the Calls page: the sound of each call is here, so a refresh of that page ends no call.
  *
  * It takes the commands `{action: "call", request}` and `{action: "hangUp"}`, and reports:
- * - `state` {text, isBad}: one line for the Calls page.
+ * - `state` {text, isBad, call, phone}: one line for the Calls page. `call` and `phone`: the incoming call, while there is one.
  * - `started` {key, status, body}: the API's answer to a start. Never with the `ws_url`.
  * - `failed` {key, text}: nobody was called.
  * - `received` {call}: an incoming call is over.
@@ -22,6 +22,8 @@ let outgoing = null;
 let isStarting = false;
 /** What receives the incoming calls, or null. */
 let incoming = null;
+/** The incoming call that rings or runs: `{call, phone}`. */
+let ringing = {};
 
 const desk = servePhone({
 	onCommand: ({ action, request }) => {
@@ -34,7 +36,7 @@ const desk = servePhone({
 function say(id, text, isBad = false) {
 	$(id).textContent = text;
 	$(id).dataset.type = isBad ? "error" : "";
-	desk.report("state", { text, isBad });
+	desk.report("state", { text, isBad, ...ringing });
 }
 
 /** Turn a microphone off or on, and show it on its button. */
@@ -128,6 +130,7 @@ function onIncoming(event, { call, phone, error }) {
 	if (event === "waiting") say("incoming-news", "Another tab receives the calls. This window takes over when you close it.");
 	if (event === "error") say("incoming-news", `The login failed, and the phone tries again. ${error}`, true);
 	if (event === "ringing") {
+		ringing = { call, phone };
 		$("ring-text").textContent = `Call from ${who}`;
 		showRing(false);
 		say("incoming-news", `Call from ${who}. Answer it in the phone window.`);
@@ -138,6 +141,7 @@ function onIncoming(event, { call, phone, error }) {
 		say("incoming-news", `You talk to ${who}.`);
 	}
 	if (event === "ended") {
+		ringing = {};
 		if ($("ring").contains(document.activeElement)) $("receive").focus();
 		$("ring").hidden = true;
 		$("ring-text").textContent = "";

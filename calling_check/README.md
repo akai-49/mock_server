@@ -98,6 +98,16 @@ The sound of each browser call and each incoming call is in the phone window (`p
 page during a call: the call goes on, and the page shows its state again. Allow popups for the page. A refresh of the
 phone window itself ends its call, and the browser asks first.
 
+## Notes
+
+The box **Notes** shows when the page knows a call, outgoing or incoming. Choose the call, type the note and select
+**Save the note**. A note can have a title, tags, a reminder time and files up to 3 MB, because Vercel refuses bigger requests.
+
+- What you type stays in this browser tab until it is saved, also after a refresh. A chosen file does not.
+- **Reminders** at the top shows each note whose time has come. The page looks once a minute. **Done** removes the reminder and keeps the note.
+- The notes belong to the staff member `CALL_STAFF_ID`. They are saved in MSuite, so its people see them in the CRM and in the call list.
+- The site needs a version of `ai_calling` that has notes. With an older one, the box says that the site gave no answer of the API.
+
 ## The sound of a browser call
 
 `public/ai-calling-browser.js` and `public/mic-worklet.js` are copies of the npm package `ai-calling-browser`. Its source
