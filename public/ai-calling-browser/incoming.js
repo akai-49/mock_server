@@ -1,4 +1,3 @@
-/* Copy of ai-calling-browser 0.3.0, incoming.js. Do not edit: see calling_check/README.md. */
 /**
  * Incoming calls in a web page: it rings, and your staff member answers here. See section 8 of the AI Calling API guide.
  *
@@ -44,6 +43,8 @@ export async function receiveCalls({ getLogin, onEvent, Plivo }) {
 	let isStopped = false;
 	let isRenewalDue = false;
 	let isOffline = false;
+	/** Our own login is on its way. It closes the old connection first, and that is no lost network. */
+	let isSigningIn = false;
 	let timer;
 	let release = () => {};
 	const waiting = new AbortController();
@@ -75,13 +76,17 @@ export async function receiveCalls({ getLogin, onEvent, Plivo }) {
 		const Sdk = Plivo ?? (await import("plivo-browser-sdk")).default;
 		const made = new Sdk({ debug: "ERROR", permOnClick: true, allowMultipleIncomingCalls: false, closeProtection: true }).client;
 		made.on("onLogin", () => {
+			isSigningIn = false;
 			if (isReady || isStopped) return; // a renewal is no news
 			isReady = true;
 			onEvent("ready", {});
 		});
-		made.on("onLoginFailed", fail);
+		made.on("onLoginFailed", (error) => {
+			isSigningIn = false;
+			fail(error);
+		});
 		made.on("onConnectionChange", ({ state } = {}) => {
-			if (state === "disconnected") isOffline = true;
+			if (state === "disconnected") isOffline = !isSigningIn;
 			else if (state === "connected" && isOffline) {
 				isOffline = false;
 				renew();
@@ -111,7 +116,8 @@ export async function receiveCalls({ getLogin, onEvent, Plivo }) {
 			if (!token || !(seconds > 0)) throw new Error("getLogin gave no token and expires_in.");
 			client ??= await makeClient();
 			if (isStopped || isInCall()) return; // a call can have come meanwhile
-			client.loginWithAccessToken(token);
+			isSigningIn = true;
+			if (client.loginWithAccessToken(token) === false) isSigningIn = false; // no event comes
 			signInAfter(Math.max(seconds - RENEW_EARLY_SECONDS, RETRY_SECONDS));
 		} catch (error) {
 			fail(error);

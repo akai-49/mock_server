@@ -57,6 +57,11 @@
 	color: var(--ink);
 }
 
+/* The phone that floats on the Calls page takes these colors. */
+body { --phone-ink: var(--ink); --phone-back: var(--page); --phone-soft: var(--soft); --phone-edge: var(--edge); --phone-act: var(--act); --phone-on-act: var(--on-act); --phone-good: var(--good); --phone-on-good: var(--page); --phone-bad: var(--bad); --phone-on-bad: var(--page); }
+
+@media (max-width: 480px) { #calls { padding-bottom: 90px; } } /* the last lines stay above the phone */
+
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 

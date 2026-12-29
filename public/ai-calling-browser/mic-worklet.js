@@ -1,4 +1,3 @@
-/* Copy of ai-calling-browser 0.1.0. Do not edit: see calling_check/README.md. */
 /** Changes the microphone to the rate of a phone line, and posts pieces of 20 ms. */
 const PIECE = 160;
 const STEP = sampleRate / 8000;

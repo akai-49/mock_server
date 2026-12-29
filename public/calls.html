@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<!-- This page starts calls: only our own files may run. The sound of a call is in the phone window. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'self'" />
+<!-- This page starts calls: only our own files may run. The sound of a browser call comes over a WebSocket. Incoming calls use Plivo. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' ws://127.0.0.1:* wss: https://*.plivo.com; media-src 'self' https://cdn.plivo.com; base-uri 'none'; form-action 'self'" />
 <meta name="robots" content="noindex" />
 <title>Calls | MSuite Test Lab</title>
 <script src="/theme.js"></script>
@@ -103,9 +103,8 @@
 </section>
 
 <section id="incoming" class="otp-done incoming" aria-labelledby="incoming-title">
-<div class="block-head"><h2 id="incoming-title">Phone window</h2><button id="open-phone" type="button">Open the phone</button></div>
-<p class="hint">Browser calls and incoming calls run there. So you can refresh this page during a call.</p>
-<p id="phone-news" class="feedback" role="status">The phone window isn't open, or it has nothing to report.</p>
+<div class="block-head"><h2 id="incoming-title">Incoming calls</h2></div>
+<p class="hint">Open the phone at the bottom of the page and select Receive calls.</p>
 <form id="staff-form" class="with-button" novalidate>
 <div class="field"><label for="staff-phone">Personal phone</label><input id="staff-phone" type="tel" autocomplete="off" aria-describedby="staff-phone-hint" /><p id="staff-phone-hint" class="hint"></p></div>
 <button id="save-staff">Save</button>
