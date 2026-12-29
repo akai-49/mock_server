@@ -2,7 +2,7 @@
 
 The **Calls** page of the test lab uses the AI Calling API of MSuite as an outside application does. The browser talks to
 the lab's server, and only that server calls the site, with the API key. The API is in `docs/AI Calling API.md` of the
-workspace. This folder has the server side. The pages are `public/calls.html` and its phone window, `public/phone.html`.
+workspace. This folder has the server side. The page is `public/calls.html`.
 
 | | Practice | Real calls |
 |---|---|---|
@@ -92,11 +92,16 @@ To turn calls off, select **Forget the settings**, or stop the tunnel. To lock o
 Webhook messages of a hosted copy go to
 the **Receive** page.
 
-## The phone window
+## The phone
 
-The sound of each browser call and each incoming call is in the phone window (`phone.html`). So you can refresh the Calls
-page during a call: the call goes on, and the page shows its state again. Allow popups for the page. A refresh of the
-phone window itself ends its call, and the browser asks first.
+The phone floats at the bottom right of the Calls page. Browser calls and incoming calls run in it. You can drag it by its
+head and make it small.
+
+- To receive calls, open the phone and select **Receive calls**.
+- **You can refresh the page during a call, outgoing or incoming.** The phone joins the call again after a moment. If the browser gives no
+  sound at once, select **Continue the call**.
+- An incoming call rings again in the same browser, and the phone answers it by itself.
+- The voice backend and the site need a version that keeps a call during a refresh. With an older one, a refresh ends the call.
 
 ## Notes
 
@@ -110,10 +115,9 @@ The box **Notes** shows when the page knows a call, outgoing or incoming. Choose
 
 ## The sound of a browser call
 
-`public/ai-calling-browser.js` and `public/mic-worklet.js` are copies of the npm package `ai-calling-browser`. Its source
-is `sdk/browser` in the app `ai_calling`. Do not edit the copies. After a change of the package, run `npm pack --dry-run` in its folder,
-copy `index.js` and `mic-worklet.js` here under these names, and keep the first line with the new version.
-`public/ai-calling-browser-incoming.js` is the copy of `incoming.js`, and `public/ai-calling-browser-window.js` of `window.js`. `public/plivobrowsersdk.js` is the file `dist/plivobrowsersdk.js`
+The folder `public/ai-calling-browser` has copies of four files of the npm package `ai-calling-browser` 0.3.0: `index.js`,
+`incoming.js`, `widget.js` and `mic-worklet.js`. Its source is `sdk/browser` in the app `ai_calling`. Do not edit the copies.
+After a change of the package, copy the four files again and write the version here. `public/plivobrowsersdk.js` is the file `dist/plivobrowsersdk.js`
 of the npm package `plivo-browser-sdk` 2.2.22, with its license beside it.
 
 ## Settings

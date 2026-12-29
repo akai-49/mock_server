@@ -142,12 +142,14 @@ test("without a list any number can be typed, also with spaces", async () => {
 
 const LOGIN = () => [200, '{"message":{"accepted":true,"token":"phone-token","expires_in":3600,"extra":"x"}}'];
 
-test("login gives only the token and its time", async () => {
+test("login gives only the token, its time and can_rejoin", async () => {
 	const { port, seen } = await start(LOGIN);
 	const { status, body, text } = await ask(port, "/api/calls/login", { method: "POST", body: { agent_ref: "other", number: "+1" } });
-	assert.deepEqual([status, body], [200, { token: "phone-token", expires_in: 3600 }]);
+	assert.deepEqual([status, body], [200, { token: "phone-token", expires_in: 3600 }]); // an older site gives no can_rejoin
 	assert.ok(seen[0].url.endsWith("api_v1.get_phone_login"));
-	assert.deepEqual(seen[0].body, { agent_ref: "test-lab", number: ENV.CALL_FROM_NUMBER });
+	assert.deepEqual(seen[0].body, { agent_ref: "test-lab", number: ENV.CALL_FROM_NUMBER, can_rejoin: true });
+	const newer = await start(() => [200, '{"message":{"accepted":true,"token":"t","expires_in":60,"can_rejoin":true}}']);
+	assert.deepEqual((await ask(newer.port, "/api/calls/login", { method: "POST", body: {} })).body, { token: "t", expires_in: 60, can_rejoin: true });
 	for (const secret of [KEY, SECRET]) assert.ok(!text.includes(secret));
 });
 

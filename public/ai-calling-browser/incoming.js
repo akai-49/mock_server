@@ -1,4 +1,3 @@
-/* Copy of ai-calling-browser 0.3.0, incoming.js. Do not edit: see calling_check/README.md. */
 /**
  * Incoming calls in a web page: it rings, and your staff member answers here. See section 8 of the AI Calling API guide.
  *
@@ -32,7 +31,7 @@ async function checkMicrophone() {
  * @param {(event: "ready"|"waiting"|"ringing"|"connected"|"ended"|"error", info: {call?: string, phone?: string, error?: string}) => void} options.onEvent
  *   After each `ringing` comes exactly one `ended`, with or without `connected` before it.
  * @param {Function} [options.Plivo] The class of plivo-browser-sdk, when your page has no bundler and loads that file itself.
- * @returns {Promise<{answer: () => void, decline: () => void, hangUp: () => void, setMuted: (isMuted: boolean) => void, stop: () => void}>}
+ * @returns {Promise<{answer: () => void, decline: () => void, hangUp: () => void, canRejoin: () => boolean, setMuted: (isMuted: boolean) => void, stop: () => void}>}
  * @throws When there is no microphone. Nobody was signed in.
  */
 export async function receiveCalls({ getLogin, onEvent, Plivo }) {
@@ -44,6 +43,10 @@ export async function receiveCalls({ getLogin, onEvent, Plivo }) {
 	let isStopped = false;
 	let isRenewalDue = false;
 	let isOffline = false;
+	/** An answered call rings here again after a refresh. So the browser does not ask before the page closes. */
+	let canRejoin = false;
+	/** Our own login is on its way. It closes the old connection first, and that is no lost network. */
+	let isSigningIn = false;
 	let timer;
 	let release = () => {};
 	const waiting = new AbortController();
@@ -71,17 +74,21 @@ export async function receiveCalls({ getLogin, onEvent, Plivo }) {
 	/** Whether there is a call now. If so, finish() signs in again after it. */
 	const isInCall = () => (isRenewalDue = Boolean(current));
 	/** Load the Plivo SDK and follow its events. */
-	const makeClient = async () => {
+	const makeClient = async (closeProtection) => {
 		const Sdk = Plivo ?? (await import("plivo-browser-sdk")).default;
-		const made = new Sdk({ debug: "ERROR", permOnClick: true, allowMultipleIncomingCalls: false, closeProtection: true }).client;
+		const made = new Sdk({ debug: "ERROR", permOnClick: true, allowMultipleIncomingCalls: false, closeProtection }).client;
 		made.on("onLogin", () => {
+			isSigningIn = false;
 			if (isReady || isStopped) return; // a renewal is no news
 			isReady = true;
 			onEvent("ready", {});
 		});
-		made.on("onLoginFailed", fail);
+		made.on("onLoginFailed", (error) => {
+			isSigningIn = false;
+			fail(error);
+		});
 		made.on("onConnectionChange", ({ state } = {}) => {
-			if (state === "disconnected") isOffline = true;
+			if (state === "disconnected") isOffline = !isSigningIn;
 			else if (state === "connected" && isOffline) {
 				isOffline = false;
 				renew();
@@ -107,11 +114,13 @@ export async function receiveCalls({ getLogin, onEvent, Plivo }) {
 		if (isStopped) return;
 		if (isInCall()) return;
 		try {
-			const { token, expires_in: seconds } = await getLogin();
+			const { token, expires_in: seconds, can_rejoin: isRejoining } = await getLogin();
 			if (!token || !(seconds > 0)) throw new Error("getLogin gave no token and expires_in.");
-			client ??= await makeClient();
+			canRejoin = Boolean(isRejoining);
+			client ??= await makeClient(!canRejoin);
 			if (isStopped || isInCall()) return; // a call can have come meanwhile
-			client.loginWithAccessToken(token);
+			isSigningIn = true;
+			if (client.loginWithAccessToken(token) === false) isSigningIn = false; // no event comes
 			signInAfter(Math.max(seconds - RENEW_EARLY_SECONDS, RETRY_SECONDS));
 		} catch (error) {
 			fail(error);
@@ -157,6 +166,7 @@ export async function receiveCalls({ getLogin, onEvent, Plivo }) {
 		answer: () => { if (current && !current.isConnected) client.answer(current.id); },
 		decline: () => { if (current && !current.isConnected) hangUp(); },
 		hangUp,
+		canRejoin: () => canRejoin,
 		setMuted: (isMuted) => {
 			if (!current?.isConnected) return;
 			if (isMuted) client.mute();

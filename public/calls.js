@@ -1,8 +1,8 @@
 /**
  * The Calls page: start a call through the AI Calling API, follow it, cancel it. It talks to the lab's own server,
- * which has the API key. The sound of a call is in the phone window (phone.js), so a refresh of this page ends no call.
+ * which has the API key. The sound of a call is in the phone that floats on the page. It joins its call again after a refresh.
  */
-import { connectPhone } from "./ai-calling-browser-window.js";
+import { mountPhone } from "./ai-calling-browser/widget.js";
 import { ask } from "./calls-api.js";
 import { addCall, startNotes } from "./notes.js";
 import { initShell } from "./shell.js";
@@ -11,13 +11,12 @@ const $ = (id) => document.getElementById(id);
 const SAVED_KEY = "lab-call"; // the request of the open call: a reload must not lose its key
 const KEY_LENGTH = 60;
 const FINAL = ["Completed", "No Answer", "Busy", "Failed", "Do Not Call", "Cancelled"];
-const POPUP_BLOCKED = "The browser blocked the phone window. Allow popups for this page, then try again.";
 /** Fields of the call form: the name in the API, and the ID on the page. */
 const CALL_FIELDS = { phone: "phone", agent_phone: "agent-phone", external_ref: "ref" };
 const HINTS = {
 	ai: "The assistant asks your questions and gives you the answers.",
 	staff_phone: "The staff member's phone rings first. Then MSuite connects the person.",
-	staff_browser: "You talk through the phone window. It asks for your microphone.",
+	staff_browser: "You talk through the phone on this page. It asks for your microphone.",
 };
 
 /** The open call: `{request, id, state, seen}`. `request` is sent again unchanged when there was no answer. */
@@ -27,8 +26,9 @@ let webhooksSeen = 0;
 let nextRead = 0;
 /** What the server says about its settings. */
 let lab = {};
-/** The start that waits for the phone window: `{key, resolve}`, or null. */
-let phoneAnswer = null;
+/** The phone that floats on the page, and the ID of the call that it has. */
+let phone = null;
+let phoneCall = "";
 let hasNotes = false;
 
 /** An element with a text. */
@@ -189,7 +189,7 @@ async function follow() {
 /** Forget the call and show the form. */
 function startFresh() {
 	if (isBusy) return;
-	if (current?.request.mode === "staff_browser") phone.send({ action: "hangUp" });
+	if (phoneCall && phoneCall === current?.id) phone.hangUp(); // an incoming call goes on
 	current = null;
 	sessionStorage.removeItem(SAVED_KEY);
 	$("current").hidden = true;
@@ -208,29 +208,14 @@ async function sendStart(button) {
 	if (isBusy) return;
 	const { request } = current;
 	const hasSound = request.mode === "staff_browser";
-	if (hasSound && !openPhone()) return stopStart(POPUP_BLOCKED); // before any wait: the browser opens it only from a click
 	isBusy = true;
 	button.setAttribute("aria-busy", "true");
 	say("");
 	sessionStorage.setItem(SAVED_KEY, JSON.stringify(request));
-	const reply = hasSound ? await startInPhone(request) : await ask("start", request);
+	const reply = hasSound ? { body: await phone.call(request) } : await ask("start", request);
 	isBusy = false;
 	button.removeAttribute("aria-busy");
-	if (reply.failed) stopStart(reply.failed);
-	else showStart(reply);
-}
-
-/**
- * Let the phone window start a call.
- *
- * @returns {Promise<{status: number, body: object}|{failed: string}>} The API's answer, or why nobody was called.
- */
-async function startInPhone(request) {
-	const answer = new Promise((resolve) => { phoneAnswer = { key: request.idempotency_key, resolve }; });
-	const isTaken = await phone.send({ action: "call", request });
-	const reply = isTaken ? await answer : { failed: "The phone window didn't answer, so nobody was called. Open it and try again." };
-	phoneAnswer = null;
-	return reply;
+	showStart(reply);
 }
 
 /** Nobody was called: show the form again with the reason. */
@@ -312,27 +297,42 @@ function sayIn(id, text, isBad = false) {
 	$(id).dataset.type = isBad ? "error" : "";
 }
 
-/** Open the phone window, or show it. False when the browser blocked it. Only from a click. */
-function openPhone() {
-	const isOpen = phone.open("/phone.html");
-	if (!isOpen) sayIn("phone-news", POPUP_BLOCKED, true);
-	return isOpen;
+/** Load the Plivo SDK. It is a big file, so only a browser that receives calls loads it. */
+function loadPlivo() {
+	return new Promise((resolve, reject) => {
+		const script = Object.assign(document.createElement("script"), { src: "/plivobrowsersdk.js" });
+		script.onload = () => resolve(window.Plivo);
+		script.onerror = () => reject(new Error("The Plivo SDK did not load."));
+		document.head.append(script);
+	});
 }
 
-/** Show what the phone window reports. After a refresh of this page, its last report comes again. */
+/** Get a login for this browser. The phone keeps the token in memory. */
+async function getLogin() {
+	const { status, body } = await ask("login", {});
+	if (status !== 200) throw new Error(body.detail ?? `Status ${status}`);
+	return body;
+}
+
+/** Follow what the phone does. */
 function onPhone(event, info) {
-	if (event === "state") {
-		sayIn("phone-news", info.text, info.isBad);
-		addCall(info.call, `Incoming, ${info.phone || "unknown number"}`);
-	}
-	if (event === "closed") {
-		sayIn("phone-news", "The phone window is closed. No call rings there.");
-		phoneAnswer?.resolve({ failed: "The phone window was closed. If the call started, it ends by itself." });
-	}
-	if (event === "received") readIncoming(info.call);
-	if (info.key !== phoneAnswer?.key) return; // an older call, or no start is waiting
-	if (event === "started") phoneAnswer?.resolve(info);
-	if (event === "failed") phoneAnswer?.resolve({ failed: info.text });
+	if (["ended", "lost"].includes(event)) phoneCall = "";
+	else if (info.call) phoneCall = info.call;
+	if (info.direction !== "incoming") return;
+	if (event === "ringing") addCall(info.call, `Incoming, ${info.phone || "unknown number"}`);
+	if (event === "ended" && info.call) readIncoming(info.call);
+}
+
+/** Put the phone on the page. After a refresh, it joins its call again. */
+function showPhone() {
+	phone ??= mountPhone({
+		startCall: async (request) => (await ask("start", request)).body,
+		getLogin,
+		cancelCall: ({ call }) => ask("cancel", { call }),
+		onEvent: onPhone,
+		workletUrl: "/ai-calling-browser/mic-worklet.js", // the policy of this page forbids blob:
+		loadPlivo,
+	});
 }
 
 /** Read an incoming call once, some seconds after its end, to show what the API says about it. */
@@ -380,6 +380,7 @@ async function start() {
 	if (!lab.can_ask_ai && mode() === "ai") document.querySelector("[value=staff_phone]").checked = true;
 	showFields();
 	$("staff-phone-hint").textContent = `Of the staff member ${lab.staff_id}. It rings when nobody answers in a browser. Empty: removes it.`;
+	showPhone();
 	if (!hasNotes) startNotes();
 	hasNotes = true;
 	const saved = sessionStorage.getItem(SAVED_KEY);
@@ -399,7 +400,6 @@ $("again").addEventListener("click", () => sendStart($("again")));
 $("cancel").addEventListener("click", cancelCall);
 $("recording").addEventListener("click", getRecording);
 $("fresh").addEventListener("click", startFresh);
-$("open-phone").addEventListener("click", openPhone);
 $("staff-form").addEventListener("submit", (event) => {
 	event.preventDefault();
 	saveStaffPhone();
@@ -415,6 +415,5 @@ $("settings-form").addEventListener("submit", (event) => {
 $("change-settings").addEventListener("click", showSettings);
 $("keep-settings").addEventListener("click", start);
 $("forget-settings").addEventListener("click", forgetSettings);
-const phone = connectPhone({ onEvent: onPhone });
 initShell("calls");
 start();

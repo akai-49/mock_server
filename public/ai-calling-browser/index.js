@@ -1,4 +1,3 @@
-/* Copy of ai-calling-browser 0.3.0. Do not edit: see calling_check/README.md. */
 /**
  * The sound of a staff call in a web page. See section 6 of the AI Calling API guide.
  *
@@ -86,7 +85,7 @@ registerProcessor("call-mic", class extends AudioWorkletProcessor {
  * Get the microphone, the loudspeaker and the worklet ready. Nobody is called yet, so a failure here costs nothing.
  *
  * @param {string} [workletUrl] Address of mic-worklet.js. Without it, a blob: address is used.
- * @returns {Promise<{track: MediaStreamTrack, source: MediaStreamAudioSourceNode, node: AudioWorkletNode, speaker: AudioContext, close: () => void}>}
+ * @returns {Promise<{track: MediaStreamTrack, source: MediaStreamAudioSourceNode, node: AudioWorkletNode, speaker: AudioContext, contexts: AudioContext[], close: () => void}>}
  * @throws When the browser gives no microphone or does not load the worklet.
  */
 async function openSound(workletUrl) {
@@ -112,7 +111,7 @@ async function openSound(workletUrl) {
 			if (!workletUrl) URL.revokeObjectURL(address);
 		}
 		const node = new AudioWorkletNode(input, "call-mic", { numberOfOutputs: 0 });
-		return { track: stream.getAudioTracks()[0], source: input.createMediaStreamSource(stream), node, speaker, close };
+		return { track: stream.getAudioTracks()[0], source: input.createMediaStreamSource(stream), node, speaker, contexts, close };
 	} catch (error) {
 		close();
 		throw error;
@@ -161,10 +160,12 @@ function readMessage(data) {
  *   one of `ended` and `lost` comes. After `lost`, send `cancel_call` from your server.
  * @param {string} [options.workletUrl] Address of mic-worklet.js on your site, when your Content-Security-Policy
  *   forbids blob: scripts.
- * @returns {Promise<{hangUp: () => void, setMuted: (isMuted: boolean) => void}>}
+ * @param {boolean} [options.rejoin] A page that closes holds the call for some seconds and does not end it. The next
+ *   page starts with the same address. The widget does this for you.
+ * @returns {Promise<{hangUp: () => void, setMuted: (isMuted: boolean) => void, isBlocked: () => boolean, resume: () => Promise<void>}>}
  * @throws When there is no microphone (nobody was called), or when `getAddress` fails or gives no address.
  */
-export async function startBrowserCall({ getAddress, onEvent = () => {}, workletUrl }) {
+export async function startBrowserCall({ getAddress, onEvent = () => {}, workletUrl, rejoin = false }) {
 	const sound = await openSound(workletUrl);
 	let socket;
 	try {
@@ -180,13 +181,17 @@ export async function startBrowserCall({ getAddress, onEvent = () => {}, worklet
 	let isConnected = false;
 	let isOver = false;
 
+	/** Let go of the page and the sound, once. */
+	const release = () => {
+		isOver = true;
+		window.removeEventListener("pagehide", leave);
+		window.removeEventListener("beforeunload", beforeLeave);
+		sound.close();
+	};
 	/** End the sound once, and tell the page. */
 	const finish = (event) => {
 		if (isOver) return;
-		isOver = true;
-		window.removeEventListener("pagehide", hangUp);
-		window.removeEventListener("beforeunload", askFirst);
-		sound.close();
+		release();
 		onEvent(event);
 	};
 	/** Ask the backend to end the phone call. */
@@ -202,8 +207,21 @@ export async function startBrowserCall({ getAddress, onEvent = () => {}, worklet
 		finish(event);
 	};
 	const hangUp = () => end("ended");
+	/** Say that the call must wait for the next page: a line that only breaks ends it. If the page stays, it does nothing. */
+	const askToHold = () => {
+		if (socket.readyState === WebSocket.OPEN) socket.send('{"event":"hold"}');
+	};
+	/** The page closes. The call waits for the next one. */
+	const hold = () => {
+		if (isOver) return;
+		askToHold();
+		socket.close();
+		release();
+	};
+	const leave = rejoin ? hold : hangUp;
 	/** Let the browser ask before the page closes: that ends the call. */
 	const askFirst = (event) => event.preventDefault();
+	const beforeLeave = rejoin ? askToHold : askFirst; // Firefox closes the socket before pagehide
 
 	socket.addEventListener("message", ({ data }) => {
 		if (isOver) return;
@@ -219,8 +237,8 @@ export async function startBrowserCall({ getAddress, onEvent = () => {}, worklet
 		onEvent("connected");
 	});
 	socket.addEventListener("close", () => finish("lost"));
-	window.addEventListener("pagehide", hangUp);
-	window.addEventListener("beforeunload", askFirst);
+	window.addEventListener("pagehide", leave);
+	window.addEventListener("beforeunload", beforeLeave);
 	sound.track.addEventListener("ended", () => end("lost"));
 	sound.node.port.onmessage = ({ data }) => {
 		if (socket.readyState !== WebSocket.OPEN) return;
@@ -233,6 +251,10 @@ export async function startBrowserCall({ getAddress, onEvent = () => {}, worklet
 		hangUp,
 		setMuted: (isMuted) => {
 			sound.track.enabled = !isMuted;
+		},
+		isBlocked: () => sound.contexts.some(({ state }) => state === "suspended"),
+		resume: async () => {
+			await Promise.all(sound.contexts.map((context) => context.state === "suspended" && context.resume()));
 		},
 	};
 }
