@@ -1,33 +1,33 @@
 /**
  * The Calls page: start a call through the AI Calling API, follow it, cancel it. It talks to the lab's own server,
- * which has the API key.
+ * which has the API key. The sound of a call is in the phone window (phone.js), so a refresh of this page ends no call.
  */
-import { receiveCalls } from "./ai-calling-browser-incoming.js";
-import { startBrowserCall } from "./ai-calling-browser.js";
+import { connectPhone } from "./ai-calling-browser-window.js";
+import { ask } from "./calls-api.js";
 import { initShell } from "./shell.js";
 
 const $ = (id) => document.getElementById(id);
 const SAVED_KEY = "lab-call"; // the request of the open call: a reload must not lose its key
 const KEY_LENGTH = 60;
 const FINAL = ["Completed", "No Answer", "Busy", "Failed", "Do Not Call", "Cancelled"];
+const POPUP_BLOCKED = "The browser blocked the phone window. Allow popups for this page, then try again.";
 /** Fields of the call form: the name in the API, and the ID on the page. */
 const CALL_FIELDS = { phone: "phone", agent_phone: "agent-phone", external_ref: "ref" };
 const HINTS = {
 	ai: "The assistant asks your questions and gives you the answers.",
 	staff_phone: "The staff member's phone rings first. Then MSuite connects the person.",
-	staff_browser: "You talk through this page. It asks for your microphone.",
+	staff_browser: "You talk through the phone window. It asks for your microphone.",
 };
 
 /** The open call: `{request, id, state, seen}`. `request` is sent again unchanged when there was no answer. */
 let current = null;
 let isBusy = false;
-let hangUpSound = null;
 let webhooksSeen = 0;
 let nextRead = 0;
-/** What receives the calls of this page, or null. */
-let phone = null;
 /** What the server says about its settings. */
 let lab = {};
+/** The start that waits for the phone window: `{key, resolve}`, or null. */
+let phoneAnswer = null;
 
 /** An element with a text. */
 const make = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
@@ -60,26 +60,6 @@ function showIfEmpty() {
 	const isEmpty = !$("replies").children.length;
 	$("no-replies").hidden = !isEmpty;
 	$("clear").hidden = isEmpty;
-}
-
-/**
- * Ask the lab's server.
- *
- * @param {string} path Route under /api/calls/, with its query.
- * @param {object} [fields] JSON body. With it, the request is a POST.
- * @returns {Promise<{status: number, body: object}>} The answer; code LAB_STOPPED when there is none.
- */
-async function ask(path, fields) {
-	try {
-		const response = await fetch(`/api/calls/${path}`, fields && {
-			method: "POST",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify(fields),
-		});
-		return { status: response.status, body: await response.json() };
-	} catch {
-		return { status: 0, body: { code: "LAB_STOPPED", detail: "The lab isn't answering. Is it still running?" } };
-	}
 }
 
 /** Show the settings form of a hosted copy, with the saved settings. The key and the secret never come back. */
@@ -206,7 +186,7 @@ async function follow() {
 /** Forget the call and show the form. */
 function startFresh() {
 	if (isBusy) return;
-	hangUpSound?.();
+	if (current?.request.mode === "staff_browser") phone.send({ action: "hangUp" });
 	current = null;
 	sessionStorage.removeItem(SAVED_KEY);
 	$("current").hidden = true;
@@ -217,77 +197,60 @@ function startFresh() {
 }
 
 /**
- * Start a call with the sound in this page.
- *
- * @param {() => Promise<object>} send Sends the start request, and gives the answer's body.
- * @throws When there is no microphone, or the answer has no address for the sound.
- */
-async function startWithSound(send) {
-	const words = { connected: "The person answered. Talk now.", ended: "The call ended.", lost: "The sound connection was lost, so the call is cancelled." };
-	let id;
-	const call = await startBrowserCall({
-		getAddress: async () => {
-			const body = await send();
-			id = body.call;
-			return body.ws_url;
-		},
-		onEvent: (event) => {
-			if (event !== "connected") hangUpSound = null;
-			say(words[event], event === "lost");
-			if (event === "lost") ask("cancel", { call: id }); // the person can still be on the line
-		},
-		workletUrl: "/mic-worklet.js", // the policy of this page forbids blob:
-	});
-	hangUpSound = call.hangUp;
-}
-
-/**
  * Send the request of the open call. After no answer, the same request goes out again: its key starts no second call.
  *
  * @param {HTMLButtonElement} button The button that was pressed.
  */
 async function sendStart(button) {
 	if (isBusy) return;
+	const { request } = current;
+	const hasSound = request.mode === "staff_browser";
+	if (hasSound && !openPhone()) return stopStart(POPUP_BLOCKED); // before any wait: the browser opens it only from a click
 	isBusy = true;
 	button.setAttribute("aria-busy", "true");
 	say("");
-	let reply = null;
-	let hasSound = true;
-	const send = async () => {
-		sessionStorage.setItem(SAVED_KEY, JSON.stringify(current.request));
-		reply = await ask("start", current.request);
-		return reply.body;
-	};
-	try {
-		await (current.request.mode === "staff_browser" ? startWithSound(send) : send());
-	} catch {
-		hasSound = false;
-	}
-	if (!reply) {
-		isBusy = false;
-		button.removeAttribute("aria-busy");
-		current = null;
-		say("The browser gave no microphone, so nobody was called. Allow it for this page, then try again.", true);
-		return;
-	}
-	const { status, body } = reply;
+	sessionStorage.setItem(SAVED_KEY, JSON.stringify(request));
+	const reply = hasSound ? await startInPhone(request) : await ask("start", request);
 	isBusy = false;
 	button.removeAttribute("aria-busy");
+	if (reply.failed) stopStart(reply.failed);
+	else showStart(reply);
+}
+
+/**
+ * Let the phone window start a call.
+ *
+ * @returns {Promise<{status: number, body: object}|{failed: string}>} The API's answer, or why nobody was called.
+ */
+async function startInPhone(request) {
+	const answer = new Promise((resolve) => { phoneAnswer = { key: request.idempotency_key, resolve }; });
+	const isTaken = await phone.send({ action: "call", request });
+	const reply = isTaken ? await answer : { failed: "The phone window didn't answer, so nobody was called. Open it and try again." };
+	phoneAnswer = null;
+	return reply;
+}
+
+/** Nobody was called: show the form again with the reason. */
+function stopStart(text) {
+	current = null; // the next try is a new call
+	sessionStorage.removeItem(SAVED_KEY);
+	$("current").hidden = true;
+	$("start").hidden = false;
+	say(text, true);
+}
+
+/** Show the API's answer to a start. */
+function showStart({ status, body }) {
 	addReply("Start", body.accepted ? "Accepted" : (body.code ?? "Refused"), Boolean(body.accepted), body.accepted ? `Call ${body.call} is ${body.status}.` : (body.detail ?? `Status ${status}`));
 	if (body.accepted) {
 		Object.assign(current, { id: body.call, state: { status: body.status } });
-		if (!hasSound) say("This call has no sound in the page. Hang up, then start a new call.", true);
 	} else if (["NO_ANSWER", "LAB_STOPPED"].includes(body.code)) {
 		say("The call may have started. The same request again starts no second call.", true);
 	} else if (body.code === "UNKNOWN_OUTCOME") {
 		current.state = { status: "Unknown" };
 		say("The call may have started. Don't call again: this page keeps reading its state.", true);
 	} else {
-		current = null; // refused: nobody was called, and the next try is a new call
-		sessionStorage.removeItem(SAVED_KEY);
-		$("current").hidden = true;
-		$("start").hidden = false;
-		say(body.detail ?? "The call was refused.", true);
+		stopStart(body.detail ?? "The call was refused.");
 		markCallField(body.field);
 		return;
 	}
@@ -328,8 +291,7 @@ async function cancelCall() {
 	const { status, body } = await ask("cancel", { call: current.id });
 	const isGood = status === 200;
 	addReply("Cancel", isGood ? "Accepted" : (body.code ?? "Refused"), isGood, isGood ? "The call's status follows." : body.detail);
-	if (isGood) hangUpSound?.();
-	else say(body.detail, true);
+	if (!isGood) say(body.detail, true);
 }
 
 /** Get a new link to the recording. */
@@ -347,38 +309,24 @@ function sayIn(id, text, isBad = false) {
 	$(id).dataset.type = isBad ? "error" : "";
 }
 
-/** Load the Plivo SDK once. It is a big file, so only a page that receives calls loads it. */
-function loadPlivo() {
-	return new Promise((resolve, reject) => {
-		if (window.Plivo) return resolve(window.Plivo);
-		const script = Object.assign(document.createElement("script"), { src: "/plivobrowsersdk.js" });
-		script.onload = () => resolve(window.Plivo);
-		script.onerror = () => reject(new Error("The Plivo SDK did not load."));
-		document.head.append(script);
-	});
+/** Open the phone window, or show it. False when the browser blocked it. Only from a click. */
+function openPhone() {
+	const isOpen = phone.open("/phone.html");
+	if (!isOpen) sayIn("phone-news", POPUP_BLOCKED, true);
+	return isOpen;
 }
 
-/** Get a login for this browser. The token stays in memory. */
-async function getLogin() {
-	const { status, body } = await ask("login", {});
-	if (status !== 200) throw new Error(body.detail ?? `Status ${status}`);
-	return body;
-}
-
-/** Show the buttons of a call that rings, or of one that runs. */
-function showRing(isConnected) {
-	$("ring").hidden = false;
-	$("answer").hidden = $("decline").hidden = isConnected;
-	$("mute").hidden = $("hang-up").hidden = !isConnected;
-	setMuted(false);
-	if (isConnected) $("hang-up").focus();
-}
-
-/** Turn the microphone off or on, and show it on the button. */
-function setMuted(isMuted) {
-	phone?.setMuted(isMuted);
-	$("mute").setAttribute("aria-pressed", String(isMuted));
-	$("mute").textContent = isMuted ? "Unmute" : "Mute";
+/** Show what the phone window reports. After a refresh of this page, its last report comes again. */
+function onPhone(event, info) {
+	if (event === "state") sayIn("phone-news", info.text, info.isBad);
+	if (event === "closed") {
+		sayIn("phone-news", "The phone window is closed. No call rings there.");
+		phoneAnswer?.resolve({ failed: "The phone window was closed. If the call started, it ends by itself." });
+	}
+	if (event === "received") readIncoming(info.call);
+	if (info.key !== phoneAnswer?.key) return; // an older call, or no start is waiting
+	if (event === "started") phoneAnswer?.resolve(info);
+	if (event === "failed") phoneAnswer?.resolve({ failed: info.text });
 }
 
 /** Read an incoming call once, some seconds after its end, to show what the API says about it. */
@@ -388,50 +336,6 @@ function readIncoming(call) {
 		const isGood = status === 200;
 		addReply("Incoming call", isGood ? body.status : (body.code ?? "Refused"), isGood, isGood ? `Call ${call}. Answered by: ${body.agent_ref || "nobody known"}.` : body.detail);
 	}, 1000 * lab.read_every_seconds);
-}
-
-/** Show an event of the incoming calls. */
-function onIncoming(event, { call, phone: caller, error }) {
-	const who = caller || "an unknown number";
-	if (event === "ready") sayIn("incoming-news", `Calls to ${lab.from_number} ring here.`);
-	if (event === "waiting") sayIn("incoming-news", "Another tab receives the calls. This one takes over when you close it.");
-	if (event === "error") sayIn("incoming-news", `The login failed, and the page tries again. ${error}`, true);
-	if (event === "ringing") {
-		$("ring-text").textContent = `Call from ${who}`;
-		showRing(false);
-	}
-	if (event === "connected") {
-		$("ring-text").textContent = `You talk to ${who}`;
-		showRing(true);
-	}
-	if (event === "ended") {
-		if ($("ring").contains(document.activeElement)) $("receive").focus();
-		$("ring").hidden = true;
-		$("ring-text").textContent = "";
-		if (call) readIncoming(call);
-	}
-}
-
-/** Start to receive calls in this page, or stop. */
-async function toggleReceiving() {
-	const button = $("receive");
-	if (button.hasAttribute("aria-busy")) return;
-	if (phone) {
-		phone.stop();
-		phone = null;
-		button.textContent = "Receive calls";
-		return sayIn("incoming-news", "This page doesn't receive calls now.");
-	}
-	button.setAttribute("aria-busy", "true");
-	sayIn("incoming-news", "Signing in…");
-	try {
-		phone = await receiveCalls({ getLogin, onEvent: onIncoming, Plivo: await loadPlivo() });
-		button.textContent = "Stop receiving calls";
-	} catch (error) {
-		const hasNoMicrophone = error instanceof DOMException; // its text can be empty
-		sayIn("incoming-news", hasNoMicrophone ? "The browser gave no microphone. Connect one and allow it for this page, then try again." : error.message, true);
-	}
-	button.removeAttribute("aria-busy");
 }
 
 /** Save the phone that rings when nobody answers in the browser. */
@@ -487,11 +391,7 @@ $("again").addEventListener("click", () => sendStart($("again")));
 $("cancel").addEventListener("click", cancelCall);
 $("recording").addEventListener("click", getRecording);
 $("fresh").addEventListener("click", startFresh);
-$("receive").addEventListener("click", toggleReceiving);
-$("answer").addEventListener("click", () => phone.answer());
-$("decline").addEventListener("click", () => phone.decline());
-$("hang-up").addEventListener("click", () => phone.hangUp());
-$("mute").addEventListener("click", () => setMuted($("mute").getAttribute("aria-pressed") !== "true"));
+$("open-phone").addEventListener("click", openPhone);
 $("staff-form").addEventListener("submit", (event) => {
 	event.preventDefault();
 	saveStaffPhone();
@@ -507,5 +407,6 @@ $("settings-form").addEventListener("submit", (event) => {
 $("change-settings").addEventListener("click", showSettings);
 $("keep-settings").addEventListener("click", start);
 $("forget-settings").addEventListener("click", forgetSettings);
+const phone = connectPhone({ onEvent: onPhone });
 initShell("calls");
 start();

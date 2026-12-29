@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<!-- Calls run here: only our own files may run. The sound of a browser call comes over a WebSocket. Incoming calls use Plivo. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' ws://127.0.0.1:* wss: https://*.plivo.com; media-src 'self' https://cdn.plivo.com; base-uri 'none'; form-action 'self'" />
+<meta name="robots" content="noindex" />
+<title>Phone | MSuite Test Lab</title>
+<script src="/theme.js"></script>
+<link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+<main class="otp">
+<div class="work">
+<header class="page-head"><h1>Phone</h1><p class="lead">Keep this window open. You can refresh the Calls page during a call.</p></header>
+<p id="unavailable" class="mode-note" hidden>Calls aren't set up yet. Fill in the settings on the Calls page, then refresh this window.</p>
+<div id="phone" class="otp-done" hidden>
+<section class="otp-done" aria-labelledby="outgoing-title">
+<h2 id="outgoing-title">Your call</h2>
+<p id="outgoing-news" class="feedback" role="status">No call. Start one on the Calls page.</p>
+<div id="outgoing" class="actions" hidden>
+<button id="outgoing-mute" type="button" aria-pressed="false">Mute</button>
+<button id="outgoing-hang-up" type="button">Hang up</button>
+</div>
+</section>
+<section class="otp-done incoming" aria-labelledby="incoming-title">
+<div class="block-head"><h2 id="incoming-title">Incoming calls</h2><button id="receive" type="button">Receive calls</button></div>
+<p id="incoming-news" class="feedback" role="status">This window doesn't receive calls now.</p>
+<div id="ring" hidden>
+<p id="ring-text" class="mode-note" role="alert"></p>
+<div class="actions">
+<button id="answer" type="button" class="primary">Answer</button>
+<button id="decline" type="button">Decline</button>
+<button id="mute" type="button" aria-pressed="false" hidden>Mute</button>
+<button id="hang-up" type="button" hidden>Hang up</button>
+</div>
+</div>
+</section>
+</div>
+</div>
+</main>
+<script src="/phone.js" type="module"></script>
+</body>
+</html>
