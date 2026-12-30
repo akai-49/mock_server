@@ -6,6 +6,7 @@
 const PHONE_RATE = 8000;
 const LEAD_SECONDS = 0.1; // sound arrives unevenly: play it this much later
 const MAX_LATE_SECONDS = 0.5; // after a slow network, drop old sound: a talk needs the present
+const LEAVING_MS = 2000; // a socket that closes this soon after beforeunload was closed by the browser, for the next page
 
 const BIAS = 0x84;
 const MAX_LEVEL = 32635;
@@ -180,6 +181,7 @@ export async function startBrowserCall({ getAddress, onEvent = () => {}, worklet
 	const play = makePlayer(sound.speaker);
 	let isConnected = false;
 	let isOver = false;
+	let leavingAt = 0;
 
 	/** Let go of the page and the sound, once. */
 	const release = () => {
@@ -219,9 +221,14 @@ export async function startBrowserCall({ getAddress, onEvent = () => {}, worklet
 		release();
 	};
 	const leave = rejoin ? hold : hangUp;
+	/** The page closes, or asks whether it may. */
+	const holdEarly = () => {
+		leavingAt = Date.now();
+		askToHold();
+	};
 	/** Let the browser ask before the page closes: that ends the call. */
 	const askFirst = (event) => event.preventDefault();
-	const beforeLeave = rejoin ? askToHold : askFirst; // Firefox closes the socket before pagehide
+	const beforeLeave = rejoin ? holdEarly : askFirst; // Firefox closes the socket before pagehide
 
 	socket.addEventListener("message", ({ data }) => {
 		if (isOver) return;
@@ -236,7 +243,11 @@ export async function startBrowserCall({ getAddress, onEvent = () => {}, worklet
 		isConnected = true;
 		onEvent("connected");
 	});
-	socket.addEventListener("close", () => finish("lost"));
+	socket.addEventListener("close", () => {
+		const isLeaving = Date.now() - leavingAt < LEAVING_MS;
+		if (isLeaving) setTimeout(() => finish("lost"), LEAVING_MS); // only a page that stays gets here
+		else finish("lost");
+	});
 	window.addEventListener("pagehide", leave);
 	window.addEventListener("beforeunload", beforeLeave);
 	sound.track.addEventListener("ended", () => end("lost"));
