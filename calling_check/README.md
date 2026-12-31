@@ -98,6 +98,7 @@ The phone floats at the bottom right of the Calls page. Browser calls and incomi
 head and make it small.
 
 - To receive calls, open the phone and select **Receive calls**.
+- **An incoming call shows in every open Calls tab of the browser.** Answer it in the tab that you use: the talk is there.
 - **You can refresh the page during a call, outgoing or incoming.** The phone joins the call again after a moment. If the browser gives no
   sound at once, select **Continue the call**.
 - An incoming call rings again in the same browser, and the phone answers it by itself. If you had not answered yet,

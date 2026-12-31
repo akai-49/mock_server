@@ -9,6 +9,7 @@ import { startBrowserCall } from "./index.js";
 
 /** What a refresh must keep, in this tab only: `{receives, call}`. An outgoing `call` has its secret address, until the call ends. */
 const SAVED = "ai-calling-phone";
+const TABS = "ai-calling-phone"; // the channel on which the tabs tell each other of an incoming call
 const PLACE = "ai-calling-phone-place"; // where the person put the widget: {left, top, isSmall}
 const LOCK = "ai-calling-call-"; // + call ID. A copy of the tab also copies its storage
 const LOCK_WAIT_MS = 3000; // the browser frees the lock of the old page a moment after the refresh
@@ -32,6 +33,9 @@ function write(key, value) {
 		sessionStorage.setItem(key, JSON.stringify(value));
 	} catch { /* full or forbidden */ }
 }
+
+/** Whether the person sees this tab. */
+const isInFront = () => globalThis.document?.visibilityState !== "hidden";
 
 /** The API's answer without the secret address. */
 const withoutSecret = ({ ws_url: _secret, ...answer }) => answer;
@@ -60,6 +64,10 @@ export function createPhone({ startCall, getLogin, cancelCall, onEvent = () => {
 	let leavingAt = 0;
 	let ringTimer;
 	let freeLock = () => {};
+	/** The incoming call that another tab has: {call, phone, since, isRinging}, or null. */
+	let other = null;
+	let otherTimer;
+	const tabs = globalThis.BroadcastChannel ? new BroadcastChannel(TABS) : null;
 	let state = { phase: "idle", who: "", since: 0, isMuted: false, isReceiving: false, canReceive: Boolean(getLogin), text: "", isBad: false };
 
 	/** Change what the widget shows. */
@@ -77,9 +85,55 @@ export function createPhone({ startCall, getLogin, cancelCall, onEvent = () => {
 	};
 	const phaseOf = ({ since }) => (since ? "talking" : "calling");
 
+	/** Tell the other tabs about the incoming call of this one. `isTaken`: it is here now, wherever it was. */
+	const tell = (isTaken = false) => {
+		if (call?.direction !== "incoming" || !call.call) return;
+		tabs?.postMessage({ call: call.call, phone: call.phone, since: call.since, isRinging: state.phase === "ringing", isTaken });
+	};
+	/** Show the call that another tab has, or that there is none any more. */
+	const showOther = (now) => {
+		other = now;
+		clearTimeout(otherTimer);
+		if (!other) return show({ phase: "idle", who: "", since: 0, text: "", isBad: false });
+		show({ phase: other.isRinging ? "ringing" : "elsewhere", who: other.phone || "Unknown number", since: other.since, isMuted: false, text: "", isBad: false });
+		otherTimer = setTimeout(checkOther, RING_AGAIN_MS);
+	};
+	/** A tab that crashed says nothing. The browser frees its lock then. */
+	const checkOther = async () => {
+		const shown = other;
+		const isThere = await isCallHeld();
+		if (other === shown) showOther(isThere ? shown : null);
+	};
+	/** Whether another tab has a call, by the locks of the calls. */
+	const isCallHeld = async () => {
+		const { held = [] } = (await navigator.locks?.query?.()) ?? {};
+		return held.some(({ name }) => name.startsWith(LOCK));
+	};
+	/** Another tab took the call of this one. Nothing is over, so no `ended`. */
+	const giveAway = (now) => {
+		const gone = call;
+		call = line = null;
+		clearTimeout(ringTimer);
+		keep({ call: undefined });
+		freeLock();
+		showOther(now);
+		onEvent("moved", info(gone));
+	};
+	const onTab = ({ data }) => {
+		if (data.isNew) return tell();
+		if (data.decline) {
+			if (data.decline === call?.call && state.phase === "ringing") phone.hangUp();
+		} else if (data.over) {
+			if (data.over === other?.call) showOther(null);
+		} else if (!call) showOther(data);
+		else if (data.isTaken && data.call === call.call && !(line && call.since)) giveAway(data); // a copy of the tab takes no talk
+	};
+
 	/** Begin a call here. */
 	const open = (made, phase) => {
 		call = made;
+		other = null;
+		clearTimeout(otherTimer);
 		isDropped = false;
 		show({ phase, who: made.name || made.phone || "Unknown number", since: made.since, isMuted: Boolean(made.isMuted), text: "", isBad: false });
 	};
@@ -91,7 +145,9 @@ export function createPhone({ startCall, getLogin, cancelCall, onEvent = () => {
 		keep({ call: undefined });
 		freeLock();
 		show({ phase: "idle", who: "", since: 0, isMuted: false, text, isBad });
-		if (event) onEvent(event, info(over));
+		if (!event) return;
+		if (over.direction === "incoming") tabs?.postMessage({ over: over.call });
+		onEvent(event, info(over));
 	};
 	/** The other person is there. */
 	const connected = () => {
@@ -99,6 +155,7 @@ export function createPhone({ startCall, getLogin, cancelCall, onEvent = () => {
 		call.since = Date.now();
 		keepInCall({ since: call.since });
 		show({ phase: "talking", since: call.since });
+		tell();
 		onEvent("connected", info(call));
 	};
 	/** Ask your server to end the other person's side. */
@@ -182,10 +239,9 @@ export function createPhone({ startCall, getLogin, cancelCall, onEvent = () => {
 			}
 			open({ direction: "incoming", call: id, phone, name: "", since: 0 }, "ringing");
 			line = incoming;
-			if (id && incoming.canRejoin()) {
-				keep({ call: { ...call } });
-				lock(id);
-			}
+			if (id) lock(id);
+			if (id && incoming.canRejoin()) keep({ call: { ...call } });
+			tell();
 			return onEvent("ringing", info(call));
 		}
 		if (event === "ended") {
@@ -196,36 +252,60 @@ export function createPhone({ startCall, getLogin, cancelCall, onEvent = () => {
 			else close("ended", "The call ended.");
 			return;
 		}
+		if (event === "moved") {
+			if (isIncoming && line) giveAway({ ...info(call), since: call.since, isRinging: false });
+			return;
+		}
 		if (event === "connected") {
 			if (!isIncoming) return;
 			clearTimeout(ringTimer);
 			if (call.since) {
 				if (state.isMuted) line.setMuted(true);
 				show({ phase: "talking" });
+				tell();
 				return onEvent("rejoined", info(call));
 			}
 			return connected();
 		}
 		const words = {
 			ready: "",
-			waiting: "Another tab receives the calls. This one takes over when you close it.",
+			waiting: "", // a call shows in every tab
 			error: `The login failed, and the phone tries again. ${error}`,
 		};
-		show({ text: words[event], isBad: event === "error" });
+		if (!other) show({ text: words[event], isBad: event === "error" });
 		onEvent(event, event === "error" ? { error } : {});
 	};
-	/** Receive calls in this page, also after a refresh. It asks for the microphone. */
-	const receive = async () => {
+	/**
+	 * Receive calls in this page, also after a refresh. It asks for the microphone. The tab in front gets the calls,
+	 * because a browser gives a hidden tab no microphone. `isMine`: the call that another tab may have is for this one.
+	 */
+	const receive = async (isMine = false) => {
 		if (!getLogin || incoming || isAsking) return;
 		isAsking = true;
 		try {
-			incoming = await lines.receiveCalls({ getLogin, onEvent: onIncoming, Plivo: await loadPlivo?.() });
+			const Plivo = await loadPlivo?.();
+			const isFirst = isMine || (isInFront() && !(await isCallHeld()));
+			incoming = await lines.receiveCalls({ getLogin, onEvent: onIncoming, Plivo, isFirst });
 			keep({ receives: true });
 			show({ isReceiving: true, text: "", isBad: false });
 		} catch (error) {
 			show({ text: error?.name === "NotAllowedError" ? NO_MICROPHONE : String(error?.message ?? error), isBad: true });
 		}
 		isAsking = false;
+	};
+	/** Answer here the call that rings in another tab: it rings here again, and is answered then. */
+	const take = async () => {
+		const wanted = other.call;
+		const isWaiting = Boolean(incoming);
+		if (!isWaiting) await receive(true);
+		if (!incoming || other?.call !== wanted) return; // no microphone, or the call is over
+		open({ direction: "incoming", call: wanted, phone: other.phone, name: "", since: 0 }, "rejoining");
+		tell(true); // the other tab frees its lock
+		lock(wanted);
+		keep({ call: { ...call } });
+		awaitRing();
+		onEvent("ringing", info(call));
+		if (isWaiting) incoming.claim();
 	};
 	const stopReceiving = () => {
 		incoming?.stop();
@@ -237,7 +317,7 @@ export function createPhone({ startCall, getLogin, cancelCall, onEvent = () => {
 	const phone = {
 		/** Start a call. Never throws: gives the API's answer without its secret, or a refusal in the same form. */
 		call: async (request) => {
-			if (call) return refusal("BUSY", "The phone has a call already. Hang up first.");
+			if (call || other) return refusal("BUSY", "The phone has a call already. Hang up first.");
 			open({ direction: "outgoing", call: "", phone: request.phone ?? "", name: request.name ?? "", since: 0 }, "starting");
 			let answer = null;
 			let isAsked = false;
@@ -269,11 +349,14 @@ export function createPhone({ startCall, getLogin, cancelCall, onEvent = () => {
 		},
 		answer: () => {
 			if (state.phase !== "ringing") return;
-			if (line) incoming.answer();
+			if (other) take();
+			else if (line) incoming.answer();
 			else awaitRing(); // after a refresh: it is answered when it rings here again
 		},
 		/** End the call, or decline the one that rings. */
 		hangUp: () => {
+			if (other?.isRinging) tabs.postMessage({ decline: other.call });
+			else if (other) cancel(other);
 			if (!call) return;
 			if (state.phase === "ringing" && line) incoming.decline();
 			else if (state.phase === "ringing") { // after a refresh: it is declined when it rings here again
@@ -308,6 +391,7 @@ export function createPhone({ startCall, getLogin, cancelCall, onEvent = () => {
 				incoming.stop();
 				incoming = null;
 				receive();
+				tabs?.postMessage({ isNew: true });
 			}
 			if (call?.direction !== "outgoing") return;
 			const { ws_url: address } = read(SAVED).call ?? {};
@@ -316,11 +400,17 @@ export function createPhone({ startCall, getLogin, cancelCall, onEvent = () => {
 		},
 		/** The page closes, or asks whether it may. */
 		leave: () => { leavingAt = Date.now(); },
-		receive,
+		/** The person looks at this tab: the next call rings here. */
+		comeToFront: async () => {
+			if (incoming && !call && !other && !(await isCallHeld())) incoming?.claim();
+		},
+		receive: () => receive(),
 		stopReceiving,
 		remove: () => {
-			phone.hangUp();
+			if (call) phone.hangUp();
 			stopReceiving();
+			clearTimeout(otherTimer);
+			tabs?.close();
 		},
 	};
 
@@ -330,10 +420,14 @@ export function createPhone({ startCall, getLogin, cancelCall, onEvent = () => {
 		if (before?.direction === "incoming") {
 			const phase = before.since ? "rejoining" : "ringing";
 			open(before, phase);
+			tell(true); // another tab can have it already, and frees its lock then
 			if (await lock(before.call)) {
 				awaitRing(phase);
 				if (!before.since) onEvent("ringing", info(call));
-			} else close("");
+			} else {
+				close("");
+				tabs?.postMessage({ isNew: true });
+			}
 		} else if (before?.ws_url) {
 			const { ws_url: address, ...own } = before;
 			open(own, "rejoining");
@@ -342,9 +436,13 @@ export function createPhone({ startCall, getLogin, cancelCall, onEvent = () => {
 				await rejoin(address);
 			} else close("");
 		}
-		if (receives) await receive();
+		if (receives) await receive(call?.direction === "incoming");
 	};
 	show({});
+	if (tabs) {
+		tabs.onmessage = onTab;
+		tabs.postMessage({ isNew: true });
+	}
 	restore();
 	return phone;
 }
@@ -355,7 +453,8 @@ const LINES = {
 	calling: "Calling…",
 	ringing: "Calls you",
 	talking: "In a call",
-	rejoining: "Joining the call again. If the browser asks, allow the microphone.",
+	elsewhere: "In a call, in another tab",
+	rejoining: "Connecting the call. If the browser asks, allow the microphone.",
 	blocked: "The other person is still there. Select Continue the call.",
 };
 
@@ -530,6 +629,9 @@ export function mountPhone(options) {
 	const observer = new ResizeObserver(onResize); // an open widget is higher
 	observer.observe(host);
 	const onShow = ({ persisted }) => persisted && phone.wake();
+	const onFront = () => isInFront() && phone.comeToFront();
+	document.addEventListener("visibilitychange", onFront);
+	window.addEventListener("focus", onFront); // two windows are both visible
 	window.addEventListener("resize", onResize);
 	window.addEventListener("pageshow", onShow);
 	const timer = setInterval(tick, 1000);
@@ -546,6 +648,8 @@ export function mountPhone(options) {
 			observer.disconnect();
 			window.removeEventListener("resize", onResize);
 			window.removeEventListener("pageshow", onShow);
+			window.removeEventListener("focus", onFront);
+			document.removeEventListener("visibilitychange", onFront);
 			window.removeEventListener("beforeunload", phone.leave);
 			host.remove();
 		},

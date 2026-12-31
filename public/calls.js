@@ -316,7 +316,7 @@ async function getLogin() {
 
 /** Follow what the phone does. */
 function onPhone(event, info) {
-	if (["ended", "lost"].includes(event)) phoneCall = "";
+	if (["ended", "lost", "moved"].includes(event)) phoneCall = "";
 	else if (info.call) phoneCall = info.call;
 	if (info.direction !== "incoming") return;
 	if (event === "ringing") addCall(info.call, `Incoming, ${info.phone || "unknown number"}`);
