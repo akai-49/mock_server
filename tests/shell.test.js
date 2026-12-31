@@ -8,6 +8,7 @@ const read = (name) => fs.readFileSync(new URL(`../public/${name}`, import.meta.
 const lab = read("index.html");
 const otp = read("otp.html");
 const calls = read("calls.html");
+const widget = read("widget.html");
 
 test("the sidebar lists every feature once, in groups", () => {
 	assert.deepEqual(
@@ -23,6 +24,7 @@ test("the sidebar lists every feature once, in groups", () => {
 			"Webhooks/Send",
 			"Webhooks/Mentions",
 			"Calling/Calls",
+			"Calling/Website widget",
 			"Sign-in/OTP codes",
 		],
 	);
@@ -54,20 +56,36 @@ test("every ID that a script reads is on its page", () => {
 		for (const id of reads(name)) assert.ok(lab.includes(`id="${id}"`) || elsewhere.has(id), `${name}: ${id}`);
 	}
 	const labOnly = new Set(["event-column", "workspace", "script-feedback", "strip"]);
-	for (const [html, script] of [[otp, "otp.js"], [calls, "calls.js"], [calls, "notes.js"]]) {
+	for (const [html, script] of [[otp, "otp.js"], [calls, "calls.js"], [calls, "notes.js"], [widget, "widget.js"]]) {
 		for (const name of [script, "shell.js"]) {
 			for (const id of reads(name)) assert.ok(html.includes(`id="${id}"`) || labOnly.has(id), `${name}: ${id}`);
 		}
 	}
 });
 
-test("a pasted pixel can't run where a phone number or a code is used", () => {
-	for (const html of [otp, calls]) {
+test("a pasted pixel can't run where a phone number, a code or the widget is used", () => {
+	for (const html of [otp, calls, widget]) {
 		assert.match(html, /http-equiv="Content-Security-Policy" content="default-src 'self'/);
 		assert.doesNotMatch(html, /<script(?![^>]*\ssrc=)/, "inline script");
 		assert.doesNotMatch(html, /(?:src|href)="(?:https?:)?\/\//, "another host");
 	}
-	assert.doesNotMatch(read("otp.js") + read("calls.js") + read("notes.js") + read("shell.js"), /meta_pixel_custom_script|fbq|app\.js/);
+	assert.doesNotMatch(
+		read("otp.js") + read("calls.js") + read("notes.js") + read("shell.js") + read("widget.js") + read("widget-snippet.js"),
+		/meta_pixel_custom_script|fbq|app\.js/,
+	);
+});
+
+test("website widget CSP allows external widget scripts, blob worklets, shadow styles and ws/fetch, without inline scripts", () => {
+	const csp = widget.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1] || "";
+	assert.match(csp, /\bscript-src 'self' http: https: blob:;/);
+	assert.doesNotMatch(csp, /script-src[^;]*'unsafe-inline'/);
+	assert.doesNotMatch(csp, /script-src[^;]*'unsafe-eval'/);
+	assert.match(csp, /\bstyle-src 'self' 'unsafe-inline';/);
+	assert.match(csp, /\bconnect-src 'self' http: https: ws: wss:;/);
+	assert.match(csp, /\bworker-src 'self' blob:;/);
+	assert.match(csp, /\bbase-uri 'none';/);
+	assert.match(csp, /\bform-action 'self'$/);
+	assert.doesNotMatch(read("widget.js") + read("widget-snippet.js"), /innerHTML|insertAdjacentHTML|document\.write/);
 });
 
 test("the sound of a call is only in the phone of the package, which keeps it through a refresh", () => {
@@ -77,7 +95,7 @@ test("the sound of a call is only in the phone of the package, which keeps it th
 });
 
 test("form fields have a label", () => {
-	for (const [name, html] of Object.entries({ lab, otp, calls })) {
+	for (const [name, html] of Object.entries({ lab, otp, calls, widget })) {
 		for (const [tag] of html.matchAll(/<(?:input|select|textarea)\b[^>]*>/g)) {
 			const id = tag.match(/\sid="([^"]+)"/)?.[1];
 			const wrapped = /type="(?:radio|checkbox)"/.test(tag);
@@ -87,7 +105,7 @@ test("form fields have a label", () => {
 });
 
 test("all documents set the theme before they are drawn, and load nothing from other hosts", () => {
-	for (const [name, html] of Object.entries({ lab, otp, calls })) {
+	for (const [name, html] of Object.entries({ lab, otp, calls, widget })) {
 		assert.ok(html.indexOf('src="/theme.js"') < html.indexOf('href="/styles.css"'), name);
 	}
 	const fonts = [...read("styles.css").matchAll(/url\("([^"]+)"\)/g)].map((m) => m[1]);

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<!-- Loads only the pasted AI Calling widget script (plus its blob AudioWorklet, shadow-root inline styles, fetch and WebSocket); never inline scripts or the Meta Pixel. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' http: https: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' http: https: ws: wss:; worker-src 'self' blob:; base-uri 'none'; form-action 'self'" />
+<meta name="robots" content="noindex" />
+<title>Website widget | MSuite Test Lab</title>
+<script src="/theme.js"></script>
+<link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+<a class="skip" href="#main-content">Skip to the page</a>
+<div id="sidebar" class="sidebar"><p class="lab-name">MSuite Test Lab</p><nav id="nav" aria-label="Tools"></nav></div>
+<div id="backdrop" class="backdrop"></div>
+<div id="content" class="content">
+<div class="topbar"><button id="menu-button" type="button" class="menu-button" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><span id="page-name"></span></div>
+<main id="main-content" tabindex="-1">
+<div class="otp two">
+<div class="work">
+<header class="page-head"><h1 tabindex="-1">Website widget</h1><p class="lead">Test the AI Calling website widget on a page like a customer website.</p></header>
+<p id="mode-note" class="mode-note">Conversations and call-backs are real and use paid minutes.</p>
+
+<div class="block">
+<div class="with-button">
+<div class="field">
+<label for="page-origin">Allowed website address</label>
+<input id="page-origin" type="text" readonly aria-describedby="page-origin-hint" />
+<p id="page-origin-hint" class="hint">Add this exact address to the widget's allowed websites in MSuite and turn the widget on. Otherwise, the widget says that the assistant is not available.</p>
+</div>
+<button id="copy-origin" type="button">Copy</button>
+</div>
+</div>
+
+<form id="widget-form" class="block" novalidate>
+<div class="field">
+<label for="widget-code">Widget code</label>
+<textarea id="widget-code" rows="5" spellcheck="false" class="code" aria-describedby="widget-code-hint"></textarea>
+<p id="widget-code-hint" class="hint">Paste the code from MSuite (assistant, Embed &amp; widgets). Kept in this browser for the next visit.</p>
+</div>
+<div class="field">
+<label for="script-origin">Load the script from another address</label>
+<input id="script-origin" type="url" autocomplete="off" spellcheck="false" aria-describedby="script-origin-hint ngrok-warning" />
+<p id="script-origin-hint" class="hint">Optional. Replaces only the origin of the script's address, for example the AI calling backend on this computer.</p>
+<p id="ngrok-warning" class="hint bad" role="status" hidden></p>
+</div>
+<p id="news" class="feedback" role="alert"></p>
+<div class="actions">
+<button id="apply-widget" type="submit" class="primary">Apply and run</button>
+<button id="remove-widget" type="button">Remove</button>
+</div>
+</form>
+</div>
+
+<section class="back" aria-labelledby="status-title"><div class="follow">
+<div class="block-head"><h2 id="status-title">Status</h2></div>
+<dl class="facts">
+<div><dt>Widget</dt><dd id="widget-status">Not set</dd></div>
+<div><dt>Script host</dt><dd id="widget-host">—</dd></div>
+<div><dt>Widget key</dt><dd id="widget-key">—</dd></div>
+</dl>
+</div></section>
+</div>
+</main>
+</div>
+<script src="/widget.js" type="module"></script>
+</body>
+</html>
