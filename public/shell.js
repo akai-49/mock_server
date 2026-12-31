@@ -30,6 +30,7 @@ export const PAGES = [
 	{ id: "send", group: "Webhooks", label: "Send", panel: "inbound-sender-tab", sends: [true, "Sends for real.", "Requests go to the URL you enter."], icon: '<path d="M20 4 3 11l7 3 3 7z"/>' },
 	{ id: "mentions", group: "Webhooks", label: "Mentions", panel: "mentions-tab", sends: [false, "Sends nothing.", "This page reads the requests that Receive captured."], icon: '<path d="M4 5h16v11H9l-5 4z"/>' },
 	{ id: "calls", group: "Calling", label: "Calls", href: "/calls.html", icon: '<path d="M6 3h4l2 5-2.5 1.5a11 11 0 0 0 5 5L16 12l5 2v4a3 3 0 0 1-3 3A15 15 0 0 1 3 6a3 3 0 0 1 3-3z"/>' },
+	{ id: "widget", group: "Calling", label: "Website widget", href: "/widget.html", icon: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="M3 9h18M15 14h2"/>' },
 	{ id: "otp", group: "Sign-in", label: "OTP codes", href: "/otp.html", icon: '<path d="M7 3h10v18H7zM10.5 17.5h3"/>' },
 ];
 

@@ -22,15 +22,16 @@ browser keeps your choice.
 | Webhooks | Send | `/#send` | Send signed requests to an MSuite inbound URL |
 | Webhooks | Mentions | `/#mentions` | See who tagged you, from the captured requests |
 | Calling | Calls | `/calls.html` | Call a person through the AI Calling API, as an outside application does. Practice calls ring no phone. Works on your own computer, and on Vercel with settings that you type on the page. See [calling_check](calling_check/README.md) |
+| Calling | Website widget | `/widget.html` | Test the AI Calling website widget. Paste the code from MSuite (assistant, **Embed & widgets**) on the page; the browser saves it for the next visit. Use **Load the script from another address** when the code uses a free ngrok address, because browsers get a warning page instead of the script. In MSuite, turn the widget on and add the page address shown on the page to its allowed websites |
 | Sign-in | OTP codes | `/otp.html` | Sign in with a one-time code from the `auth` app. Practice codes need nothing. Real codes work on your own computer, and on Vercel with a password or for everyone within limits. See [otp_login_check](otp_login_check/README.md) |
 
 On the Meta and Webhooks pages, the strip at the top says if the page sends something out. Amber: it does. Pale: it does
-not. OTP codes and Calls have no strip: a note says when codes are practice codes, and when calls are real.
+not. OTP codes, Calls and Website widget have no strip: a note says when codes are practice codes, and when calls or widget sessions are real.
 
 The typeface is Schibsted Grotesk, in `public/fonts` with its licence (SIL Open Font License). Nothing loads from
-another host, except a Meta Pixel that you add.
+another host, except a Meta Pixel or Website widget that you add.
 
-OTP codes and Calls are separate documents, so that a pasted Meta Pixel never runs where a phone number or a code is used.
+OTP codes, Calls and Website widget are separate documents, so that a pasted Meta Pixel never runs where a phone number, a code or the calling widget is used.
 
 ## Run locally
 
