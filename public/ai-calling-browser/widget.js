@@ -16,6 +16,7 @@ const LOCK_WAIT_MS = 3000; // the browser frees the lock of the old page a momen
 const SOUND_WAIT_MS = 500;
 const RING_AGAIN_MS = 20_000; // an incoming call rings again within this time, or it is over
 const LEAVING_MS = 2000; // the end of a call this soon after beforeunload comes from the closing page
+const NO_RINGTONE = "No ringtone? Allow the microphone for this site always, not only for this visit."; // Firefox
 const NO_MICROPHONE = "The browser gave no microphone. Allow it for this page, then try again.";
 
 /** Read an object of this tab's storage. Broken or no storage gives an empty one. */
@@ -73,7 +74,8 @@ export function createPhone({ startCall, getLogin, cancelCall, onEvent = () => {
 	/** Change what the widget shows. */
 	const show = (change) => {
 		state = { ...state, ...change };
-		onState(state);
+		const isSilent = state.phase === "ringing" && navigator.userActivation?.hasBeenActive === false;
+		onState({ ...state, text: state.text || (isSilent ? NO_RINGTONE : "") });
 	};
 	/** What the page may know of the call. */
 	const info = ({ direction, call: id, phone, name }) => ({ direction, call: id, phone, name });
