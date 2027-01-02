@@ -6,6 +6,7 @@
  */
 const RENEW_EARLY_SECONDS = 60; // sign in again this long before the login ends
 const RETRY_SECONDS = 30; // after a login that failed
+const TAKE_OVER_SECONDS = 3; // the tab that had the calls can only refresh, and takes them back in this time
 const TAB_LOCK = "ai-calling-phone"; // Plivo is reliable with one signed-in tab for each person
 
 /** One header of the ring. The SDK gives them as X-PH-*, and the case can differ. */
@@ -51,6 +52,7 @@ export async function receiveCalls({ getLogin, onEvent, Plivo, isFirst = false }
 	let timer;
 	let release = () => {};
 	let isHolder = false; // this tab receives the calls
+	let isClaiming = false; // asked for the lock. A second claim would take it from ourselves
 	let waiting = new AbortController();
 	const { locks } = navigator;
 
@@ -150,11 +152,16 @@ export async function receiveCalls({ getLogin, onEvent, Plivo, isFirst = false }
 		waiting.abort();
 		release();
 	};
-	/** Receive the calls and hold the tab lock, until stop() or until another tab claims them. */
-	const hold = () => {
+	/**
+	 * Receive the calls and hold the tab lock, until stop() or until another tab claims them. `seconds`: sign in only
+	 * after this time. Two sign-ins at once make Plivo ring a tab that is gone.
+	 */
+	const hold = (seconds) => {
+		isClaiming = false;
 		if (isStopped) return;
 		isHolder = true;
-		renew();
+		if (seconds) signInAfter(seconds);
+		else renew();
 		return new Promise((resolve) => { release = resolve; });
 	};
 	/** Another tab claimed the calls. A talk goes on here until its end. */
@@ -170,13 +177,13 @@ export async function receiveCalls({ getLogin, onEvent, Plivo, isFirst = false }
 		onEvent("waiting", {});
 		wait();
 	};
-	/** Ask the browser for the tab lock. */
-	const ask = (options) => {
+	/** Ask the browser for the tab lock. `seconds`: as for hold(). */
+	const ask = (options, seconds = 0) => {
 		let isGiven = false;
 		locks.request(TAB_LOCK, options, (lock) => {
 			if (lock) {
 				isGiven = true;
-				return hold();
+				return hold(seconds);
 			}
 			onEvent("waiting", {});
 			wait();
@@ -185,11 +192,12 @@ export async function receiveCalls({ getLogin, onEvent, Plivo, isFirst = false }
 	/** Take over when the tab that has the calls closes. */
 	const wait = () => {
 		waiting = new AbortController();
-		ask({ signal: waiting.signal });
+		ask({ signal: waiting.signal }, TAKE_OVER_SECONDS);
 	};
 	/** Take the calls from the tab that has them. */
 	const claim = () => {
-		if (isStopped || isHolder || !locks) return;
+		if (isStopped || isHolder || isClaiming || !locks) return;
+		isClaiming = true;
 		waiting.abort();
 		ask({ steal: true });
 	};
