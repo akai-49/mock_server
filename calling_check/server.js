@@ -167,11 +167,11 @@ function startCall(config, fields) {
 	return askSite(config, "POST", "start_call", { ...common, phone, from_number: config.fromNumber, ...byMode });
 }
 
-/** A login for the browser of the staff member, to receive calls. The page gets the token, its time and whether a call comes back after a refresh. */
+/** A login for the browser of the staff member, to receive calls: the address of our own line, or a token for Plivo's phone from an older site. */
 async function getLogin(config) {
-	const answer = await askSite(config, "POST", "get_phone_login", { agent_ref: config.staffId, number: config.fromNumber, can_rejoin: true });
-	const { token, expires_in, can_rejoin } = answer.body;
-	return token ? { status: 200, body: { token, expires_in, can_rejoin } } : answer;
+	const answer = await askSite(config, "POST", "get_phone_login", { agent_ref: config.staffId, number: config.fromNumber, can_rejoin: true, line: true });
+	const { token, line_url, expires_in, can_rejoin } = answer.body;
+	return token || line_url ? { status: 200, body: { token, line_url, expires_in, can_rejoin } } : answer;
 }
 
 /** Save the staff member's personal phone, which rings when nobody answers in the browser. An empty text removes it. */

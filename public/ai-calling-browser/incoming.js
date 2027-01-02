@@ -2,8 +2,10 @@
  * Incoming calls in a web page: it rings, and your staff member answers here. See section 8 of the AI Calling API guide.
  *
  * Importing this file touches no browser object, so that a server can also import it. The Plivo SDK is loaded by
- * receiveCalls only.
+ * receiveCalls only. When your server's login has a `line_url`, line.js receives the calls, and no Plivo SDK is loaded.
  */
+import { openLine } from "./line.js";
+
 const RENEW_EARLY_SECONDS = 60; // sign in again this long before the login ends
 const RETRY_SECONDS = 30; // after a login that failed
 const TAKE_OVER_SECONDS = 3; // the tab that had the calls can only refresh, and takes them back in this time
@@ -27,17 +29,20 @@ async function checkMicrophone() {
  * calls. The others wait. One of them takes over when it closes, or when you call claim() there.
  *
  * @param {object} options
- * @param {() => Promise<{token: string, expires_in: number}>} options.getLogin Asks YOUR server for get_phone_login.
- *   It runs again before each login ends. The token is secret: do not log or save it.
+ * @param {() => Promise<{token?: string, line_url?: string, expires_in: number}>} options.getLogin Asks YOUR server
+ *   for get_phone_login. It runs again before each login ends. `token` and `line_url` are secret: do not log or save them.
  * @param {(event: "ready"|"waiting"|"ringing"|"connected"|"ended"|"moved"|"error", info: {call?: string, phone?: string, error?: string}) => void} options.onEvent
  *   After each `ringing` comes exactly one `ended` or `moved`. `moved`: another tab took the call that rang.
  * @param {Function} [options.Plivo] The class of plivo-browser-sdk, when your page has no bundler and loads that file itself.
+ * @param {() => Promise<Function>} [options.loadPlivo] Gives that class when it is needed. `Plivo` comes first.
  * @param {boolean} [options.isFirst] Take the calls from the tab that has them.
  * @returns {Promise<{answer: () => void, decline: () => void, hangUp: () => void, claim: () => void, canRejoin: () => boolean, setMuted: (isMuted: boolean) => void, stop: () => void}>}
  * @throws When there is no microphone. Nobody was signed in.
  */
-export async function receiveCalls({ getLogin, onEvent, Plivo, isFirst = false }) {
+export async function receiveCalls({ getLogin, onEvent, Plivo, loadPlivo, isFirst = false }) {
 	await checkMicrophone();
+	/** Our own line, as soon as a login has one. Then nothing below is used. */
+	let ownLine = null;
 	let client;
 	/** The call that rings or runs: {id, info, isConnected, isMoved}. */
 	let current = null;
@@ -81,7 +86,7 @@ export async function receiveCalls({ getLogin, onEvent, Plivo, isFirst = false }
 	const isInCall = () => (isRenewalDue = Boolean(current));
 	/** Load the Plivo SDK and follow its events. */
 	const makeClient = async (closeProtection) => {
-		const Sdk = Plivo ?? (await import("plivo-browser-sdk")).default;
+		const Sdk = Plivo ?? (await loadPlivo?.()) ?? (await import("plivo-browser-sdk")).default;
 		const made = new Sdk({ debug: "ERROR", permOnClick: true, allowMultipleIncomingCalls: false, closeProtection }).client;
 		made.on("onLogin", () => {
 			isSigningIn = false;
@@ -122,7 +127,9 @@ export async function receiveCalls({ getLogin, onEvent, Plivo, isFirst = false }
 		if (isStopped || !isHolder) return;
 		if (isInCall()) return;
 		try {
-			const { token, expires_in: seconds, can_rejoin: isRejoining } = await getLogin();
+			const login = await getLogin();
+			if (login?.line_url) return useOwnLine(login);
+			const { token, expires_in: seconds, can_rejoin: isRejoining } = login;
 			if (!token || !(seconds > 0)) throw new Error("getLogin gave no token and expires_in.");
 			canRejoin = Boolean(isRejoining);
 			client ??= await makeClient(!canRejoin);
@@ -133,6 +140,13 @@ export async function receiveCalls({ getLogin, onEvent, Plivo, isFirst = false }
 		} catch (error) {
 			fail(error);
 		}
+	}
+	/** Receive the calls on our own line. Every tab can do that, so the lock is for the next one. */
+	function useOwnLine(login) {
+		if (isStopped || !isHolder) return;
+		isHolder = false;
+		release();
+		ownLine = openLine({ login, getLogin, onEvent });
 	}
 	/** Decline a call that rings, or end one that runs. */
 	const hangUp = () => {
@@ -145,6 +159,7 @@ export async function receiveCalls({ getLogin, onEvent, Plivo, isFirst = false }
 	const stop = () => {
 		if (isStopped) return;
 		isStopped = true;
+		ownLine?.stop();
 		if (!current?.isMoved) hangUp(); // a call that moved goes on in the other tab
 		clearTimeout(timer);
 		window.removeEventListener("pagehide", signOut);
@@ -196,7 +211,7 @@ export async function receiveCalls({ getLogin, onEvent, Plivo, isFirst = false }
 	};
 	/** Take the calls from the tab that has them. */
 	const claim = () => {
-		if (isStopped || isHolder || isClaiming || !locks) return;
+		if (isStopped || isHolder || isClaiming || ownLine || !locks) return;
 		isClaiming = true;
 		waiting.abort();
 		ask({ steal: true });
@@ -207,12 +222,15 @@ export async function receiveCalls({ getLogin, onEvent, Plivo, isFirst = false }
 	else ask(isFirst ? { steal: true } : { ifAvailable: true });
 
 	return {
-		answer: () => { if (current && !current.isConnected) client.answer(current.id); },
-		decline: () => { if (current && !current.isConnected) hangUp(); },
-		hangUp,
+		isOnLine: () => Boolean(ownLine),
+		accept: () => ownLine.accept(),
+		answer: () => { if (ownLine) ownLine.answer(); else if (current && !current.isConnected) client.answer(current.id); },
+		decline: () => { if (ownLine) ownLine.decline(); else if (current && !current.isConnected) hangUp(); },
+		hangUp: () => (ownLine ? ownLine.hangUp() : hangUp()),
 		claim,
-		canRejoin: () => canRejoin,
+		canRejoin: () => canRejoin || Boolean(ownLine),
 		setMuted: (isMuted) => {
+			if (ownLine) return ownLine.setMuted(isMuted);
 			if (!current?.isConnected) return;
 			if (isMuted) client.mute();
 			else client.unmute();

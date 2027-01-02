@@ -117,9 +117,9 @@ The box **Notes** shows when the page knows a call, outgoing or incoming. Choose
 
 ## The sound of a browser call
 
-The folder `public/ai-calling-browser` has copies of four files of the npm package `ai-calling-browser` 0.3.0: `index.js`,
-`incoming.js`, `widget.js` and `mic-worklet.js`. Its source is `sdk/browser` in the app `ai_calling`. Do not edit the copies.
-After a change of the package, copy the four files again and write the version here. `public/plivobrowsersdk.js` is the file `dist/plivobrowsersdk.js`
+The folder `public/ai-calling-browser` has copies of five files of the npm package `ai-calling-browser` 0.3.0: `index.js`,
+`incoming.js`, `line.js`, `widget.js` and `mic-worklet.js`. Its source is `sdk/browser` in the app `ai_calling`. Do not edit the copies.
+After a change of the package, copy the five files again and write the version here. `public/plivobrowsersdk.js` is the file `dist/plivobrowsersdk.js`
 of the npm package `plivo-browser-sdk` 2.2.22, with its license beside it.
 
 ## Settings

@@ -52,7 +52,10 @@ const refusal = (code, detail) => ({ accepted: false, code, detail });
  * @param {object} [lines] What carries the sound. Only a test gives others.
  */
 export function createPhone({ startCall, getLogin, cancelCall, onEvent = () => {}, onState = () => {}, workletUrl, loadPlivo }, lines = { startBrowserCall, receiveCalls }) {
-	/** The call that starts, rings or runs: {direction, call, phone, name, since}. `since`: when the talk began. */
+	/**
+	 * The call that starts, rings or runs: {direction, call, phone, name, since}. `since`: when the talk began. An incoming
+	 * call on our own line (not with Plivo's phone) has `isOnLine`, and `hasSound` as soon as it is as an outgoing one.
+	 */
 	let call = null;
 	/** The sound of the call, or null while there is none. */
 	let line = null;
@@ -65,6 +68,7 @@ export function createPhone({ startCall, getLogin, cancelCall, onEvent = () => {
 	let leavingAt = 0;
 	let ringTimer;
 	let freeLock = () => {};
+	let locked = ""; // the call whose lock this tab has or asks for
 	/** The incoming call that another tab has: {call, phone, since, isRinging}, or null. */
 	let other = null;
 	let otherTimer;
@@ -176,14 +180,25 @@ export function createPhone({ startCall, getLogin, cancelCall, onEvent = () => {
 
 	/** Be the only tab that has this call. False when another tab has it. */
 	const lock = (id) => new Promise((resolve) => {
-		if (!navigator.locks) return resolve(true);
+		if (!navigator.locks || locked === id) return resolve(true);
+		locked = id;
 		navigator.locks.request(LOCK + id, { signal: AbortSignal.timeout(LOCK_WAIT_MS) }, () => {
 			resolve(true);
-			return new Promise((free) => { freeLock = free; });
-		}).catch(() => resolve(false));
+			return new Promise((free) => {
+				freeLock = () => {
+					locked = "";
+					free();
+				};
+			});
+		}).catch(() => {
+			locked = "";
+			resolve(false);
+		});
 	});
+	/** Whether the page that refreshes rings with Plivo's phone again. All other calls have their own sound. */
+	const isWithPlivo = () => call?.direction === "incoming" && !call.hasSound;
 
-	/** Open the sound of the outgoing call, and follow it. */
+	/** Open the sound of the call, and follow it. */
 	const connect = async (getAddress) => {
 		const own = call;
 		const made = await lines.startBrowserCall({
@@ -224,30 +239,65 @@ export function createPhone({ startCall, getLogin, cancelCall, onEvent = () => {
 		if (line === own) show({ phase: own.isBlocked() ? "blocked" : phaseOf(call), text: "", isBad: false });
 	};
 
+	/** Answer the incoming call that rings here. On our own line, it is from now on as an outgoing one. */
+	const pickUp = async () => {
+		if (!call.isOnLine) return incoming.answer();
+		const own = call;
+		show({ phase: "rejoining", text: "", isBad: false });
+		try {
+			await connect(async () => {
+				if (call !== own) { // hung up before the microphone was there
+					incoming.decline();
+					throw new Error("The call is over.");
+				}
+				const address = await incoming.accept();
+				if (call !== own) { // hung up meanwhile, but the server gave the call to this page
+					cancel(own);
+					throw new Error("The call is over.");
+				}
+				own.hasSound = true;
+				lock(own.call);
+				keep({ call: { ...own, ws_url: address } });
+				tell(true);
+				return address;
+			});
+		} catch {
+			if (call !== own) return;
+			if (!own.hasSound) return show({ phase: "ringing", text: NO_MICROPHONE, isBad: true }); // it still rings
+			cancel(own);
+			return close("lost", "This call has no sound, so it ends.", true);
+		}
+		if (call === own && line) await unblock();
+	};
+
 	const onIncoming = (event, { call: id = "", phone = "", error }) => {
-		const isIncoming = call?.direction === "incoming";
+		const isIncoming = isWithPlivo();
+		const isOnLine = Boolean(incoming?.isOnLine?.());
 		if (event === "ringing") {
 			if (isIncoming && !line && id === call.call) {
 				line = incoming;
-				if (state.phase === "rejoining") incoming.answer();
-				else clearTimeout(ringTimer);
+				call.isOnLine = isOnLine;
+				if (isOnLine || state.phase !== "rejoining") clearTimeout(ringTimer);
+				if (state.phase === "rejoining") pickUp();
 				return;
 			}
-			if (call || (id && id === hungUp)) { // the next person rings then
+			const isElsewhere = isOnLine && other && other.call !== id; // the person talks in another tab
+			if (call || isElsewhere || (id && id === hungUp)) { // the next person rings then
 				isDeclining = true;
 				incoming.decline();
 				isDeclining = false;
 				return;
 			}
-			open({ direction: "incoming", call: id, phone, name: "", since: 0 }, "ringing");
+			open({ direction: "incoming", call: id, phone, name: "", since: 0, isOnLine }, "ringing");
 			line = incoming;
-			if (id) lock(id);
+			if (id && !isOnLine) lock(id); // on our own line, all tabs ring
 			if (id && incoming.canRejoin()) keep({ call: { ...call } });
 			tell();
 			return onEvent("ringing", info(call));
 		}
 		if (event === "ended") {
 			if (isDeclining || !isIncoming) return;
+			if (isOnLine) return close("ended", "The call ended.");
 			const isLeaving = incoming.canRejoin() && call.call && Date.now() - leavingAt < LEAVING_MS;
 			if (isLeaving && state.phase !== "rejoining") awaitRing(state.phase === "ringing" ? "ringing" : "rejoining");
 			else if (state.phase === "rejoining") line = null; // it rings once more
@@ -269,6 +319,7 @@ export function createPhone({ startCall, getLogin, cancelCall, onEvent = () => {
 			}
 			return connected();
 		}
+		if (event === "ready" && isOnLine && isIncoming && !line) close("ended", "The call ended."); // it ended during the refresh
 		const words = {
 			ready: "",
 			waiting: "", // a call shows in every tab
@@ -285,9 +336,8 @@ export function createPhone({ startCall, getLogin, cancelCall, onEvent = () => {
 		if (!getLogin || incoming || isAsking) return;
 		isAsking = true;
 		try {
-			const Plivo = await loadPlivo?.();
 			const isFirst = isMine || (isInFront() && !(await isCallHeld()));
-			incoming = await lines.receiveCalls({ getLogin, onEvent: onIncoming, Plivo, isFirst });
+			incoming = await lines.receiveCalls({ getLogin, onEvent: onIncoming, loadPlivo, isFirst });
 			keep({ receives: true });
 			show({ isReceiving: true, text: "", isBad: false });
 		} catch (error) {
@@ -352,7 +402,7 @@ export function createPhone({ startCall, getLogin, cancelCall, onEvent = () => {
 		answer: () => {
 			if (state.phase !== "ringing") return;
 			if (other) take();
-			else if (line) incoming.answer();
+			else if (line) pickUp();
 			else awaitRing(); // after a refresh: it is answered when it rings here again
 		},
 		/** End the call, or decline the one that rings. */
@@ -365,7 +415,11 @@ export function createPhone({ startCall, getLogin, cancelCall, onEvent = () => {
 				hungUp = call.call;
 				close("ended");
 			}
-			else if (call.direction === "incoming") {
+			else if (isWithPlivo() && call.isOnLine && line) { // the answer is on its way
+				hungUp = call.call;
+				close("ended", "The call ended.");
+			}
+			else if (isWithPlivo()) {
 				hungUp = call.call;
 				if (!line || incoming.canRejoin()) cancel(call); // else it would ring here again
 				if (line && state.phase === "talking") line.hangUp();
@@ -395,7 +449,7 @@ export function createPhone({ startCall, getLogin, cancelCall, onEvent = () => {
 				receive();
 				tabs?.postMessage({ isNew: true });
 			}
-			if (call?.direction !== "outgoing") return;
+			if (!call || isWithPlivo()) return;
 			const { ws_url: address } = read(SAVED).call ?? {};
 			if (address) rejoin(address);
 			else close("ended", "The call ended.");
@@ -419,7 +473,11 @@ export function createPhone({ startCall, getLogin, cancelCall, onEvent = () => {
 	/** Bring back what the page had before a refresh. */
 	const restore = async () => {
 		const { call: before, receives } = read(SAVED);
-		if (before?.direction === "incoming") {
+		if (before?.isOnLine && !before.ws_url) { // it rings in all tabs, so this one needs no lock
+			open(before, "ringing");
+			awaitRing("ringing");
+			onEvent("ringing", info(call));
+		} else if (before?.direction === "incoming" && !before.ws_url) {
 			const phase = before.since ? "rejoining" : "ringing";
 			open(before, phase);
 			tell(true); // another tab can have it already, and frees its lock then
@@ -438,7 +496,7 @@ export function createPhone({ startCall, getLogin, cancelCall, onEvent = () => {
 				await rejoin(address);
 			} else close("");
 		}
-		if (receives) await receive(call?.direction === "incoming");
+		if (receives) await receive(isWithPlivo());
 	};
 	show({});
 	if (tabs) {
